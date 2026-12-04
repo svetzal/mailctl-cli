@@ -18,9 +18,14 @@ and OAuth2-first lookup are unchanged. No plaintext secret files are used.
 
 On macOS, secrets remain in `~/.newt/newt-keychain-db`. mailctl automatically
 reads `newt-keychain-password` (account `newt`) from the login keychain and
-unlocks the Newt keychain before account or OpenAI reads. Unlock and write
-operations use native Security APIs via stdin, so quoting and embedded newlines
-do not become command arguments. Use `mailctl secrets set <service> --apply` or Keychain Access to provision secrets;
+unlocks the Newt keychain before account or OpenAI reads. Unlock uses a native
+Security API call on stdin. Writes send one `security -i` command on stdin with
+the secret hex-encoded (`add-generic-password -U -a mailctl -X <hex>`), so the
+secret never becomes a command argument and creates or updates the item. A macOS
+secret must be printable ASCII with no leading or trailing space, because
+`security find-generic-password -w` prints any other value as hex. mailctl refuses
+other values with `MAC_SECRET_CHARACTERS` and stores nothing; pipe values with
+`printf '%s'`, not `echo`, which adds a newline. Use `mailctl secrets set <service> --apply` or Keychain Access to provision secrets;
 never put a password in a command argument.
 
 On Linux, mailctl requires systemd-creds 250+ and a usable TPM2. Ciphertext lives

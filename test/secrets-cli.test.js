@@ -349,6 +349,45 @@ for (const stdin of [false, true]) {
   });
 }
 
+it("stores a printable macOS secret through security -i with only hex on stdin", async () => {
+  const f = fixture({ platform: "darwin" });
+  const value = `MAC_SENTINEL "quoted" \\ spaced`;
+  const d = dependencies(f, { input: value, terminal: false });
+  const set = await run(d.deps, ["set", SERVICE, "--apply", "--stdin", "--json"]);
+  const write = f.calls.find((call) => call.args[0] === "-i");
+  expect({
+    set: JSON.parse(set.output),
+    command: write?.command,
+    input: write?.options.input,
+    leaked: JSON.stringify({
+      output: set.output,
+      calls: f.calls.map(({ options, ...call }) => ({ ...call, options: { ...options, input: undefined } })),
+    }).includes("MAC_SENTINEL"),
+  }).toEqual({
+    set: { results: [{ name: SERVICE, status: "stored" }], stats: { failed: 0 } },
+    command: "/usr/bin/security",
+    input: `add-generic-password -U -a mailctl -s ${SERVICE} -X ${Buffer.from(value).toString("hex")} "/home/stacey/.newt/newt-keychain-db"\n`,
+    leaked: false,
+  });
+});
+
+it("refuses a macOS secret the read path cannot return unchanged, naming the fix and storing nothing", async () => {
+  const f = fixture({ platform: "darwin" });
+  const d = dependencies(f, { input: SECRET, terminal: false });
+  const set = await run(d.deps, ["set", SERVICE, "--apply", "--stdin"]);
+  expect({
+    code: set.code,
+    output: set.output,
+    writes: f.calls.filter((call) => call.args[0] === "-i").length,
+    leaked: exposure(f, set.output),
+  }).toEqual({
+    code: 1,
+    output: `${SERVICE}: failed [MAC_SECRET_CHARACTERS] macOS secret storage accepts printable ASCII only, with no leading or trailing space. Remove newlines (including a trailing newline from echo), tabs and non-ASCII characters. Nothing was stored.`,
+    writes: 0,
+    leaked: false,
+  });
+});
+
 for (const configOption of ["--with-config", "--config"]) {
   it(`replicates exact sentinel bytes from macOS to Linux using one SSH login shell and validated account metadata via ${configOption}`, async () => {
     const source = fixture({ platform: "darwin", secrets: Object.fromEntries(NAMES.map((name) => [name, SECRET])) });

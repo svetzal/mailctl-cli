@@ -183,11 +183,11 @@ class UnsupportedSecretStore {
   }
 }
 
-/** @param {{platform?: string, subprocess?: SubprocessGateway, filesystem?: CredentialFilesystemGateway, home?: string, username?: string}} [options] @returns {SecretStore} */
+/** @param {{platform?: string, subprocess?: SubprocessGateway, filesystem?: CredentialFilesystemGateway, home?: string, username?: string, keychainExists?: (path: string) => boolean}} [options] @returns {SecretStore} */
 export function createSecretStore(options = {}) {
   switch (options.platform ?? process.platform) {
     case "darwin":
-      return new KeychainGateway(options.subprocess, options.home);
+      return new KeychainGateway(options.subprocess, options.home, options.keychainExists);
     case "linux":
       return new LinuxSecretStore(options);
     default:
