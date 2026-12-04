@@ -1,13 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import {
   buildFlagJson,
-  buildReplyDryRunJson,
-  buildReplySentJson,
+  buildOutgoingSentJson,
   formatFlagText,
   formatMoveText,
-  formatReplyDryRunText,
+  formatOutgoingPreviewText,
+  formatOutgoingSentText,
   formatReplyOutput,
-  formatReplySentText,
+  formatSendOutput,
 } from "../src/format-mutation.js";
 
 // ── format-move ───────────────────────────────────────────────────────────────
@@ -281,7 +281,7 @@ describe("buildFlagJson", () => {
   });
 });
 
-// ── format-reply ──────────────────────────────────────────────────────────────
+// ── format-send / format-reply ────────────────────────────────────────────────
 
 const baseMessage = {
   from: "me@example.com",
@@ -292,151 +292,138 @@ const baseMessage = {
   references: "<original-id@example.com>",
 };
 
-describe("formatReplyDryRunText", () => {
-  it("shows the dry run header", () => {
-    const text = formatReplyDryRunText(baseMessage);
+/** @param {Object} [overrides] */
+function makePreview(overrides = {}) {
+  return {
+    dryRun: /** @type {true} */ (true),
+    account: "Mojility",
+    smtpHost: "mail.example.com:465",
+    saveToSent: true,
+    message: baseMessage,
+    ...overrides,
+  };
+}
 
-    expect(text).toContain("--- Dry Run: Composed Reply ---");
+/** @param {Object} [overrides] */
+function makeSent(overrides = {}) {
+  return {
+    sent: /** @type {true} */ (true),
+    messageId: "<sent-id@example.com>",
+    accepted: ["them@example.com"],
+    rejected: [],
+    account: "Mojility",
+    savedToSent: /** @type {any} */ ({ status: "saved", mailbox: "Sent Items" }),
+    message: baseMessage,
+    ...overrides,
+  };
+}
+
+describe("formatOutgoingPreviewText", () => {
+  it("names what is being composed", () => {
+    expect(formatOutgoingPreviewText("Reply", makePreview())).toContain("--- Dry Run: Composed Reply ---");
   });
 
   it("shows the From address", () => {
-    const text = formatReplyDryRunText(baseMessage);
-
-    expect(text).toContain("From: me@example.com");
+    expect(formatOutgoingPreviewText("Reply", makePreview())).toContain("From: me@example.com");
   });
 
-  it("shows the To address", () => {
-    const text = formatReplyDryRunText(baseMessage);
+  it("joins a list of To addresses", () => {
+    const preview = makePreview({ message: { ...baseMessage, to: ["a@example.com", "b@example.com"] } });
 
-    expect(text).toContain("To: them@example.com");
+    expect(formatOutgoingPreviewText("Message", preview)).toContain("To: a@example.com, b@example.com");
   });
 
-  it("shows the Subject", () => {
-    const text = formatReplyDryRunText(baseMessage);
-
-    expect(text).toContain("Subject: Re: Hello");
+  it("shows In-Reply-To for a reply", () => {
+    expect(formatOutgoingPreviewText("Reply", makePreview())).toContain("In-Reply-To: <original-id@example.com>");
   });
 
-  it("shows In-Reply-To header", () => {
-    const text = formatReplyDryRunText(baseMessage);
-
-    expect(text).toContain("In-Reply-To: <original-id@example.com>");
+  it("shows the account and SMTP server the message will leave through", () => {
+    expect(formatOutgoingPreviewText("Reply", makePreview())).toContain("Via: Mojility (mail.example.com:465)");
   });
 
-  it("shows References header", () => {
-    const text = formatReplyDryRunText(baseMessage);
-
-    expect(text).toContain("References: <original-id@example.com>");
+  it("says whether a copy will be saved to Sent", () => {
+    expect(formatOutgoingPreviewText("Reply", makePreview({ saveToSent: false }))).toContain("Save to Sent: no");
   });
 
-  it("shows the message body text", () => {
-    const text = formatReplyDryRunText(baseMessage);
+  it("shows BCC when present", () => {
+    const preview = makePreview({ message: { ...baseMessage, bcc: ["hidden@example.com"] } });
 
-    expect(text).toContain("Thank you for your message.");
-  });
-
-  it("shows CC when present", () => {
-    const withCc = { ...baseMessage, cc: "cc@example.com" };
-    const text = formatReplyDryRunText(withCc);
-
-    expect(text).toContain("CC: cc@example.com");
+    expect(formatOutgoingPreviewText("Message", preview)).toContain("BCC: hidden@example.com");
   });
 
   it("omits CC line when cc is undefined", () => {
-    const text = formatReplyDryRunText(baseMessage);
+    expect(formatOutgoingPreviewText("Reply", makePreview())).not.toContain("CC:");
+  });
 
-    expect(text).not.toContain("CC:");
+  it("lists attachments with their size", () => {
+    const preview = makePreview({ message: { ...baseMessage, attachments: [{ filename: "a.pdf", size: 2048 }] } });
+
+    expect(formatOutgoingPreviewText("Message", preview)).toContain("Attachment: a.pdf (2 KB)");
+  });
+
+  it("shows the body text", () => {
+    expect(formatOutgoingPreviewText("Reply", makePreview())).toContain("Thank you for your message.");
   });
 });
 
-describe("formatReplySentText", () => {
-  const sentResult = {
-    sent: true,
-    messageId: "<sent-id@example.com>",
-    accepted: ["them@example.com"],
-    message: baseMessage,
-  };
-
-  it("shows the recipient address", () => {
-    const text = formatReplySentText(sentResult);
-
-    expect(text).toContain("them@example.com");
+describe("formatOutgoingSentText", () => {
+  it("names the sending account and Message-ID", () => {
+    expect(formatOutgoingSentText("Message", makeSent())).toContain("via Mojility (Message-ID: <sent-id@example.com>)");
   });
 
-  it("shows the message ID", () => {
-    const text = formatReplySentText(sentResult);
-
-    expect(text).toContain("<sent-id@example.com>");
-  });
-});
-
-describe("buildReplyDryRunJson", () => {
-  it("sets dryRun: true", () => {
-    const result = buildReplyDryRunJson(baseMessage);
-
-    expect(result.dryRun).toBe(true);
+  it("reports the Sent mailbox the copy went to", () => {
+    expect(formatOutgoingSentText("Message", makeSent())).toContain("Saved to Sent Items.");
   });
 
-  it("includes the message object", () => {
-    const result = buildReplyDryRunJson(baseMessage);
+  it("explains a skipped Sent copy", () => {
+    const result = makeSent({ savedToSent: { status: "skipped", reason: 'saveToSent is off for account "Gmail"' } });
 
-    expect(result.message).toBe(baseMessage);
+    expect(formatOutgoingSentText("Message", result)).toContain(
+      'Not saved to Sent: saveToSent is off for account "Gmail"',
+    );
+  });
+
+  it("says the message was sent and must not be resent when saving fails", () => {
+    const result = makeSent({ savedToSent: { status: "failed", error: "APPEND refused" } });
+
+    expect(formatOutgoingSentText("Message", result)).toContain(
+      "The message was sent, but saving it to Sent failed: APPEND refused. Do not resend.",
+    );
+  });
+
+  it("warns about rejected recipients", () => {
+    expect(formatOutgoingSentText("Message", makeSent({ rejected: ["x@example.com"] }))).toContain(
+      "Rejected recipients: x@example.com",
+    );
   });
 });
 
-describe("buildReplySentJson", () => {
-  const sentResult = {
-    sent: true,
-    messageId: "<sent-id@example.com>",
-    accepted: ["them@example.com"],
-    message: baseMessage,
-  };
+describe("buildOutgoingSentJson", () => {
+  it("reports the Sent-copy outcome", () => {
+    const result = buildOutgoingSentJson(makeSent({ savedToSent: { status: "failed", error: "boom" } }));
 
-  it("includes sent flag", () => {
-    const result = buildReplySentJson(sentResult);
-
-    expect(result.sent).toBe(true);
+    expect(result).toMatchObject({ sent: true, savedToSent: { status: "failed", error: "boom" } });
   });
 
-  it("includes messageId", () => {
-    const result = buildReplySentJson(sentResult);
-
-    expect(result.messageId).toBe("<sent-id@example.com>");
-  });
-
-  it("includes accepted addresses", () => {
-    const result = buildReplySentJson(sentResult);
-
-    expect(result.accepted).toEqual(["them@example.com"]);
+  it("names the From address and account", () => {
+    expect(buildOutgoingSentJson(makeSent())).toMatchObject({ from: "me@example.com", account: "Mojility" });
   });
 });
 
-describe("formatReplyOutput", () => {
-  const dryRunResult = { dryRun: true, message: baseMessage };
-  const sentResult = {
-    sent: true,
-    messageId: "<sent-id@example.com>",
-    accepted: ["them@example.com"],
-    message: baseMessage,
-  };
-
-  it("returns JSON for dry-run result in JSON mode", () => {
-    const output = JSON.parse(formatReplyOutput(true, dryRunResult));
-    expect(output.dryRun).toBe(true);
+describe("formatSendOutput and formatReplyOutput", () => {
+  it("return the whole preview in JSON mode", () => {
+    expect(JSON.parse(formatSendOutput(true, makePreview()))).toMatchObject({ dryRun: true, account: "Mojility" });
   });
 
-  it("returns dry-run text in text mode", () => {
-    const output = formatReplyOutput(false, dryRunResult);
-    expect(output).toContain("--- Dry Run: Composed Reply ---");
+  it("return preview text in text mode", () => {
+    expect(formatReplyOutput(false, makePreview())).toContain("Composed Reply");
   });
 
-  it("returns JSON for sent result in JSON mode", () => {
-    const output = JSON.parse(formatReplyOutput(true, sentResult));
-    expect(output.sent).toBe(true);
+  it("return sent JSON in JSON mode", () => {
+    expect(JSON.parse(formatSendOutput(true, makeSent())).messageId).toBe("<sent-id@example.com>");
   });
 
-  it("returns sent text in text mode", () => {
-    const output = formatReplyOutput(false, sentResult);
-    expect(output).toContain("them@example.com");
+  it("return sent text in text mode", () => {
+    expect(formatSendOutput(false, makeSent())).toStartWith("Message sent from me@example.com to them@example.com");
   });
 });

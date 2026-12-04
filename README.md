@@ -117,6 +117,79 @@ mailctl read 12345 --max-body 5000
 mailctl folders                     # list folders for all accounts (list-folders is an alias)
 ```
 
+### Sending Mail
+
+mailctl sends only from addresses that you own. Each account lists the From
+addresses it can send as. A message goes out through the SMTP server of the
+account that owns its From address. This matters for custom domains: a domain
+that publishes DMARC `p=reject` passes only when the provider that signs for
+the domain sends the message.
+
+Both commands preview by default. Add `--apply` to send.
+
+#### Send — Compose a new message
+
+```bash
+mailctl send --to friend@example.com --subject "Lunch" --message "Noon works."            # preview
+mailctl send --to friend@example.com --subject "Lunch" --message "Noon works." --apply    # send
+mailctl send --to a@example.com,b@example.com --cc c@example.com --bcc d@example.com \
+  --subject "Report" --message-file report.txt --attach report.pdf --attach data.csv --apply
+mailctl send --from hello@example.ca --to friend@example.com --subject "Hi" --edit --apply
+```
+
+- `--to`, `--cc` and `--bcc` accept a list with commas, or you can repeat them.
+- `--attach <path>` attaches one file. Repeat it for more files.
+- `--from` defaults to `defaultFrom` in `config.json`. mailctl refuses a From
+  address that no account owns.
+- The body comes from `--message`, `--message-file` or `--edit`, as for `reply`.
+
+#### Reply — Answer a message by UID
+
+```bash
+mailctl reply 12345 --message "Thanks!"            # preview
+mailctl reply 12345 --message "Thanks!" --apply    # send
+mailctl reply 12345 --from hello@example.ca --message "Thanks!" --apply
+```
+
+The reply is sent from the address that the original message was sent to, if
+you own that address. If not, the reply uses `defaultFrom`.
+
+#### Saved copies
+
+After a successful send, mailctl appends a copy of the message to the Sent
+mailbox of the sending account (the mailbox with the `\Sent` special-use flag)
+and marks it read. The copy keeps the Bcc header. Set `"saveToSent": false` for
+a server that files its own copy (Gmail does). If the send succeeds and the save
+fails, mailctl reports the send as done and the save as failed. Do not send the
+message again.
+
+#### Configuration
+
+```json
+{
+  "defaultFrom": "me@example.ca",
+  "accounts": [
+    {
+      "prefix": "ICLOUD",
+      "name": "iCloud",
+      "user": "me@icloud.com",
+      "keychainService": "newt-icloud-imap",
+      "host": "imap.mail.me.com",
+      "port": 993,
+      "fromAddresses": ["me@example.ca", "me@icloud.com"],
+      "smtp": { "host": "smtp.mail.me.com", "port": 587, "secure": false }
+    }
+  ]
+}
+```
+
+- `fromAddresses`: the addresses the account can send as. If you omit it, the
+  account can send only as its `user`.
+- `smtp.secure`: `true` for implicit TLS (port 465). With `false`, mailctl
+  requires STARTTLS before it sends the password.
+- `smtp.saveToSent`: optional, default `true`.
+- SMTP uses the account's `user` and the same secret as IMAP.
+
 ### Receipt Operations
 
 Receipt commands are grouped under the `receipts` noun. The pre-1.2 top-level
@@ -239,6 +312,8 @@ src/
 │   ├── keychain-gateway.js  # macOS Keychain access
 │   └── credential-filesystem-gateway.js # Credential-only file operations
 ├── imap-client.js      # IMAP connection, search, fetch, folder listing
+├── sending-identity.js # Which account may send as which From address
+├── deliver-message.js  # Compose, send via SMTP, append the copy to Sent
 ├── scanner.js          # Scan orchestration & sender aggregation
 ├── sorter.js           # IMAP folder creation & message moving
 ├── downloader.js       # PDF attachment download with content dedup

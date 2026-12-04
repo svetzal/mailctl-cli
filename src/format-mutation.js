@@ -2,6 +2,7 @@
 // Previously split across format-move, format-flag, and format-reply.
 
 import { createFormatOutput, formatOutput } from "./cli-helpers.js";
+import { formatKB } from "./format-date.js";
 
 // ── format-move ───────────────────────────────────────────────────────────────
 
@@ -71,81 +72,114 @@ export function buildFlagJson(stats, results) {
 /** @type {(json: boolean, stats: FlagStats, results: FlagResult[]) => string} */
 export const formatFlagOutput = createFormatOutput(buildFlagJson, formatFlagText);
 
-// ── format-reply ──────────────────────────────────────────────────────────────
+// ── format-send / format-reply ────────────────────────────────────────────────
 
 /**
- * @typedef {Object} ReplyMessage
- * @property {string} from - sender address
- * @property {string} to - recipient address
- * @property {string} [cc] - CC addresses (optional)
- * @property {string} subject - email subject
- * @property {string} text - email body text
- * @property {string} inReplyTo - In-Reply-To header value
- * @property {string} references - References header value
+ * @typedef {Object} OutgoingSummary
+ * @property {string} from
+ * @property {string | string[]} to
+ * @property {string | string[]} [cc]
+ * @property {string | string[]} [bcc]
+ * @property {string} subject
+ * @property {string} text
+ * @property {string} [inReplyTo]
+ * @property {string} [references]
+ * @property {Array<{ filename: string, size: number }>} [attachments]
  */
 
 /**
- * @typedef {Object} ReplySentResult
- * @property {boolean} sent - always true for sent results
- * @property {string} messageId - the sent message's Message-ID
- * @property {string[]} accepted - accepted recipient addresses
- * @property {ReplyMessage} message - the composed message
+ * @typedef {Object} OutgoingPreview
+ * @property {true} dryRun
+ * @property {string} account
+ * @property {string} smtpHost
+ * @property {boolean} saveToSent
+ * @property {OutgoingSummary} message
  */
 
 /**
- * @param {ReplyMessage} message - the composed reply message
+ * @typedef {import("./deliver-message.js").DeliveryResult & { message: OutgoingSummary }} OutgoingSent
+ */
+
+/**
+ * @param {string | string[] | undefined} value
  * @returns {string}
  */
-export function formatReplyDryRunText(message) {
-  const lines = [];
-  lines.push("--- Dry Run: Composed Reply ---");
+function addressList(value) {
+  return Array.isArray(value) ? value.join(", ") : (value ?? "");
+}
+
+/**
+ * @param {"Reply" | "Message"} noun
+ * @param {OutgoingPreview} preview
+ * @returns {string}
+ */
+export function formatOutgoingPreviewText(noun, preview) {
+  const { message } = preview;
+  const lines = [`--- Dry Run: Composed ${noun} ---`];
   lines.push(`From: ${message.from}`);
-  lines.push(`To: ${message.to}`);
-  if (message.cc) lines.push(`CC: ${message.cc}`);
+  lines.push(`To: ${addressList(message.to)}`);
+  if (message.cc) lines.push(`CC: ${addressList(message.cc)}`);
+  if (message.bcc) lines.push(`BCC: ${addressList(message.bcc)}`);
   lines.push(`Subject: ${message.subject}`);
-  lines.push(`In-Reply-To: ${message.inReplyTo}`);
-  lines.push(`References: ${message.references}`);
+  if (message.inReplyTo) lines.push(`In-Reply-To: ${message.inReplyTo}`);
+  if (message.references) lines.push(`References: ${message.references}`);
+  for (const attachment of message.attachments ?? []) {
+    const size = attachment.size < 1024 ? `${attachment.size} B` : formatKB(attachment.size);
+    lines.push(`Attachment: ${attachment.filename} (${size})`);
+  }
+  lines.push(`Via: ${preview.account} (${preview.smtpHost})`);
+  lines.push(`Save to Sent: ${preview.saveToSent ? "yes" : "no"}`);
   lines.push(`\n${message.text}`);
   return lines.join("\n");
 }
 
 /**
- * @param {ReplySentResult} result - the sent reply result
+ * @param {"Reply" | "Message"} noun
+ * @param {OutgoingSent} result
  * @returns {string}
  */
-export function formatReplySentText(result) {
-  return `Reply sent to ${result.message.to} (Message-ID: ${result.messageId})`;
-}
-
-/**
- * @param {ReplyMessage} message
- * @returns {{ dryRun: true, message: ReplyMessage }}
- */
-export function buildReplyDryRunJson(message) {
-  return { dryRun: true, message };
-}
-
-/**
- * @param {ReplySentResult} result
- * @returns {{ sent: boolean, messageId: string, accepted: string[] }}
- */
-export function buildReplySentJson(result) {
-  return { sent: result.sent, messageId: result.messageId, accepted: result.accepted };
-}
-
-/**
- * @param {boolean} json
- * @param {{ dryRun?: boolean, message?: ReplyMessage } | ReplySentResult} result
- * @returns {string}
- */
-export function formatReplyOutput(json, result) {
-  if ("dryRun" in result) {
-    const { message } = /** @type {{ dryRun: boolean, message: ReplyMessage }} */ (result);
-    return formatOutput(json, buildReplyDryRunJson(message), formatReplyDryRunText(message));
+export function formatOutgoingSentText(noun, result) {
+  const lines = [
+    `${noun} sent from ${result.message.from} to ${addressList(result.message.to)} via ${result.account} (Message-ID: ${result.messageId})`,
+  ];
+  if (result.rejected.length > 0) lines.push(`⚠ Rejected recipients: ${result.rejected.join(", ")}`);
+  const saved = result.savedToSent;
+  if (saved.status === "saved") lines.push(`Saved to ${saved.mailbox}.`);
+  if (saved.status === "skipped") lines.push(`Not saved to Sent: ${saved.reason}.`);
+  if (saved.status === "failed") {
+    lines.push(`⚠ The message was sent, but saving it to Sent failed: ${saved.error}. Do not resend.`);
   }
-  return formatOutput(
-    json,
-    buildReplySentJson(/** @type {ReplySentResult} */ (result)),
-    formatReplySentText(/** @type {ReplySentResult} */ (result)),
-  );
+  return lines.join("\n");
 }
+
+/**
+ * @param {OutgoingSent} result
+ * @returns {Object}
+ */
+export function buildOutgoingSentJson(result) {
+  return {
+    sent: result.sent,
+    messageId: result.messageId,
+    from: result.message.from,
+    account: result.account,
+    accepted: result.accepted,
+    rejected: result.rejected,
+    savedToSent: result.savedToSent,
+  };
+}
+
+/**
+ * @param {"Reply" | "Message"} noun
+ * @returns {(json: boolean, result: OutgoingPreview | OutgoingSent) => string}
+ */
+function createOutgoingFormatter(noun) {
+  return (json, result) => {
+    if ("dryRun" in result) {
+      return formatOutput(json, result, formatOutgoingPreviewText(noun, result));
+    }
+    return formatOutput(json, buildOutgoingSentJson(result), formatOutgoingSentText(noun, result));
+  };
+}
+
+export const formatReplyOutput = createOutgoingFormatter("Reply");
+export const formatSendOutput = createOutgoingFormatter("Message");

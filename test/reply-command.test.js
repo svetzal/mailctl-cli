@@ -1,12 +1,13 @@
 import { describe, expect, it, mock } from "bun:test";
 import { replyCommand } from "../src/commands/reply-command.js";
-import { makeAccount, makeForEachAccount, makeListMailboxes, makeLock } from "./helpers.js";
+import { makeMailFake, makeSendingAccounts } from "./helpers.js";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function makeParsedEmail(overrides = {}) {
   return {
     from: { text: "Alice <alice@example.com>" },
+    to: { value: [{ address: "someone-else@example.com" }] },
     replyTo: null,
     subject: "Hello world",
     messageId: "<msg-1@example.com>",
@@ -19,55 +20,31 @@ function makeParsedEmail(overrides = {}) {
 }
 
 /**
- * Build a mock IMAP client that returns a raw email buffer on download.
+ * @param {Object} [overrides]
+ * @param {{ parsed?: Object, fake?: ReturnType<typeof makeMailFake> }} [setup]
  */
-function makeImapClient({ downloadContent = Buffer.from("raw email"), findMailbox = "INBOX" } = {}) {
-  return {
-    getMailboxLock: mock(() => Promise.resolve(makeLock())),
-    search: mock(() => Promise.resolve(findMailbox ? [42] : [])),
-    download: mock(() => ({
-      content: (async function* () {
-        yield downloadContent;
-      })(),
-    })),
-  };
-}
-
-/**
- * Build a deps object with all mocks.
- */
-function makeDeps(overrides = {}) {
-  const account = makeAccount({ smtp: { host: "smtp.test.com", port: 587, secure: false } });
-  const parsed = makeParsedEmail();
-  const client = makeImapClient();
-
-  const forEachAccount = makeForEachAccount(client, account);
-
-  const listMailboxes = makeListMailboxes([
-    { path: "INBOX", specialUse: "\\Inbox" },
-    { path: "Sent", specialUse: "\\Sent" },
-  ]);
-
-  const simpleParser = mock(() => Promise.resolve(parsed));
-
-  const fsGateway = { readText: mock(() => "Message from file") };
-  const smtpGateway = {
-    send: mock(() => Promise.resolve({ messageId: "<sent-1@test.com>", accepted: ["alice@example.com"] })),
-  };
-  const editorGateway = { editTempFile: mock(() => "Message from editor") };
-  const confirmGateway = { confirm: mock(() => Promise.resolve("y")) };
-
-  return {
-    targetAccounts: [account],
-    forEachAccount,
-    listMailboxes,
-    simpleParser,
-    fsGateway,
-    smtpGateway,
-    editorGateway,
-    confirmGateway,
+function makeDeps(overrides = {}, { parsed = makeParsedEmail(), fake = makeMailFake() } = {}) {
+  const { icloud, work, gmail } = makeSendingAccounts();
+  const accounts = [icloud, work, gmail];
+  const deps = {
+    targetAccounts: accounts,
+    accounts,
+    defaultFrom: "stacey@custom.test",
+    forEachAccount: fake.forEachAccount,
+    listMailboxes: fake.listMailboxes,
+    simpleParser: mock(() => Promise.resolve(parsed)),
+    fsGateway: { readText: mock(() => "Message from file") },
+    smtpGateway: fake.smtpGateway,
+    editorGateway: { editTempFile: mock(() => "Message from editor") },
+    confirmGateway: { confirm: mock(() => Promise.resolve("y")) },
     ...overrides,
   };
+  return { deps, fake };
+}
+
+/** @param {Promise<unknown>} promise */
+async function run(promise) {
+  return /** @type {any} */ (await promise);
 }
 
 // ── replyCommand ───────────────────────────────────────────────────────────────
@@ -75,287 +52,242 @@ function makeDeps(overrides = {}) {
 describe("replyCommand", () => {
   describe("input validation", () => {
     it("throws when no message source is provided", async () => {
-      const deps = makeDeps();
+      const { deps } = makeDeps();
       await expect(replyCommand("42", {}, deps)).rejects.toThrow(
         "Provide --message, --message-file, or --edit to compose a reply.",
       );
     });
 
     it("throws when UID is not found in any account", async () => {
-      const deps = makeDeps({
-        forEachAccount: mock(async (_accounts, _fn) => {
-          // Never calls fn with a valid match — simulates UID not found
-        }),
-      });
+      const { deps } = makeDeps({ forEachAccount: mock(async () => ({ accountFailures: [] })) });
       await expect(replyCommand("99", { message: "hello" }, deps)).rejects.toThrow(
         "Could not find UID 99 in any account.",
       );
     });
 
-    it("throws when matched account has no SMTP configuration", async () => {
-      const accountNoSmtp = makeAccount({ smtp: undefined });
-      const deps = makeDeps({
-        forEachAccount: mock(async (_accounts, fn) => {
-          await fn(makeImapClient(), accountNoSmtp);
-        }),
-      });
-      await expect(replyCommand("42", { message: "hello" }, deps)).rejects.toThrow(
-        `No SMTP configuration for account "Test Account"`,
+    it("refuses a --from address that no account owns", async () => {
+      const { deps } = makeDeps();
+      await expect(replyCommand("42", { message: "hi", from: "stranger@nowhere.test" }, deps)).rejects.toThrow(
+        "No configured account can send as stranger@nowhere.test",
+      );
+    });
+
+    it("refuses when the owning account has no smtp section", async () => {
+      const { icloud } = makeSendingAccounts();
+      const noSmtp = { ...icloud, smtp: undefined };
+      const { deps } = makeDeps({ accounts: [noSmtp], targetAccounts: [noSmtp] });
+      await expect(replyCommand("42", { message: "hi" }, deps)).rejects.toThrow(
+        'Account "iCloud" owns stacey@custom.test but has no smtp section',
       );
     });
   });
 
-  describe("--message (inline text)", () => {
-    it("sends reply with inline message and returns sent result", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Hello back!" }, deps));
+  describe("choosing the From address", () => {
+    it("replies from the owned address the original was sent to", async () => {
+      const parsed = makeParsedEmail({ to: { value: [{ address: "Hello@Work.test" }] } });
+      const { deps } = makeDeps({}, { parsed });
 
-      expect(result).toMatchObject({ sent: true, messageId: "<sent-1@test.com>" });
+      const result = await run(replyCommand("42", { message: "Reply" }, deps));
+
+      expect(result.message.from).toBe("hello@work.test");
     });
 
-    it("builds correct To address from original From field", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
+    it("sends through the account that owns that address, not the one holding the original", async () => {
+      const parsed = makeParsedEmail({ to: { value: [{ address: "hello@work.test" }] } });
+      const { deps, fake } = makeDeps({}, { parsed });
+
+      await replyCommand("42", { message: "Reply" }, deps);
+
+      expect(fake.sends[0].account.name).toBe("Work");
+    });
+
+    it("prefers a Delivered-To header over the To list", async () => {
+      const parsed = makeParsedEmail({
+        headers: new Map([["delivered-to", "me@icloud.test"]]),
+        to: { value: [{ address: "hello@work.test" }] },
+      });
+      const { deps } = makeDeps({}, { parsed });
+
+      const result = await run(replyCommand("42", { message: "Reply", dryRun: true }, deps));
+
+      expect(result.message.from).toBe("me@icloud.test");
+    });
+
+    it("falls back to the configured default From when no recipient is ours", async () => {
+      const { deps } = makeDeps();
+
+      const result = await run(replyCommand("42", { message: "Reply", dryRun: true }, deps));
+
+      expect(result.message.from).toBe("stacey@custom.test");
+    });
+
+    it("falls back to the found account's login when there is no default From", async () => {
+      const { deps } = makeDeps({ defaultFrom: undefined });
+
+      const result = await run(replyCommand("42", { message: "Reply", dryRun: true }, deps));
+
+      expect(result.message.from).toBe("me@icloud.test");
+    });
+
+    it("uses --from when given", async () => {
+      const { deps } = makeDeps();
+
+      const result = await run(replyCommand("42", { message: "Reply", from: "me@work.test", dryRun: true }, deps));
+
+      expect(result.account).toBe("Work");
+    });
+  });
+
+  describe("composing the reply", () => {
+    it("addresses the reply to the original sender", async () => {
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Reply" }, deps));
 
       expect(result.message.to).toBe("Alice <alice@example.com>");
     });
 
     it("prepends Re: to subject when not already present", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Reply" }, deps));
 
       expect(result.message.subject).toBe("Re: Hello world");
     });
 
     it("does not double-prepend Re: when subject already starts with Re:", async () => {
-      const deps = makeDeps({
-        simpleParser: mock(() => Promise.resolve(makeParsedEmail({ subject: "Re: Hello world" }))),
-      });
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
+      const { deps } = makeDeps({}, { parsed: makeParsedEmail({ subject: "Re: Hello world" }) });
+      const result = await run(replyCommand("42", { message: "Reply" }, deps));
 
       expect(result.message.subject).toBe("Re: Hello world");
     });
 
-    it("sets from address to account user", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
+    it("threads the reply with In-Reply-To in the transmitted message", async () => {
+      const { deps, fake } = makeDeps();
+      await replyCommand("42", { message: "Reply" }, deps);
 
-      expect(result.message.from).toBe("user@test.com");
+      expect(fake.sends[0].raw.toString()).toContain("In-Reply-To: <msg-1@example.com>");
     });
 
     it("includes CC when --cc is set", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply", cc: "bob@example.com" }, deps));
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Reply", cc: "bob@example.com" }, deps));
 
       expect(result.message.cc).toBe("bob@example.com");
     });
 
     it("omits CC when --cc is not set", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Reply" }, deps));
 
       expect(result.message.cc).toBeUndefined();
     });
-
-    it("calls smtpGateway.send with account and message", async () => {
-      const deps = makeDeps();
-      await replyCommand("42", { message: "Reply" }, deps);
-
-      expect(deps.smtpGateway.send).toHaveBeenCalledTimes(1);
-    });
   });
 
-  describe("--message-file", () => {
-    it("sends when reading message from file", async () => {
-      const deps = makeDeps();
-      deps.fsGateway.readText = mock(() => "  File message  ");
-      const result = /** @type {any} */ (await replyCommand("42", { messageFile: "/tmp/msg.txt" }, deps));
+  describe("sending", () => {
+    it("reports the send as succeeded", async () => {
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Hello back!" }, deps));
 
       expect(result.sent).toBe(true);
     });
 
-    it("calls fsGateway.readText once for message file", async () => {
-      const deps = makeDeps();
-      deps.fsGateway.readText = mock(() => "  File message  ");
-      await replyCommand("42", { messageFile: "/tmp/msg.txt" }, deps);
+    it("files a copy in the sending account's Sent mailbox", async () => {
+      const { deps, fake } = makeDeps();
+      await replyCommand("42", { message: "Hello back!" }, deps);
 
-      expect(deps.fsGateway.readText).toHaveBeenCalledTimes(1);
+      expect(fake.appended.map((a) => `${a.account}:${a.mailbox}`)).toEqual(["iCloud:Sent Items"]);
     });
+  });
 
-    it("trims whitespace from file content", async () => {
-      const deps = makeDeps();
-      deps.fsGateway.readText = mock(() => "  trimmed message  ");
-      await replyCommand("42", { messageFile: "/tmp/msg.txt" }, deps);
+  describe("--message-file", () => {
+    it("puts the trimmed file content in the reply body", async () => {
+      const { deps } = makeDeps();
+      deps.fsGateway.readText = mock(() => "  File message  ");
+      const result = await run(replyCommand("42", { messageFile: "/tmp/msg.txt" }, deps));
 
-      // Verify the trimmed content is included in the body
-      expect(deps.smtpGateway.send).toHaveBeenCalledTimes(1);
+      expect(result.message.text).toStartWith("File message\n");
     });
   });
 
   describe("--edit", () => {
-    it("calls editorGateway.editTempFile with template content", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Edited reply text");
+    it("opens the editor once", async () => {
+      const { deps } = makeDeps();
       await replyCommand("42", { edit: true }, deps);
 
       expect(deps.editorGateway.editTempFile).toHaveBeenCalledTimes(1);
     });
 
     it("throws when editor produces empty content", async () => {
-      const deps = makeDeps();
-      // parseEditorContent strips comment lines — return only comments
+      const { deps } = makeDeps();
       deps.editorGateway.editTempFile = mock(() => "# Just a comment\n# Another comment");
 
       await expect(replyCommand("42", { edit: true }, deps)).rejects.toThrow("Empty reply — aborting.");
     });
 
     it("prompts for confirmation before sending", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Real message");
+      const { deps } = makeDeps();
       await replyCommand("42", { edit: true }, deps);
 
       expect(deps.confirmGateway.confirm).toHaveBeenCalledTimes(1);
     });
 
     it("returns aborted result when user declines confirmation", async () => {
-      const deps = makeDeps({
-        confirmGateway: { confirm: mock(() => Promise.resolve("n")) },
-      });
-      deps.editorGateway.editTempFile = mock(() => "Real message");
-      const result = /** @type {any} */ (await replyCommand("42", { edit: true }, deps));
+      const { deps } = makeDeps({ confirmGateway: { confirm: mock(() => Promise.resolve("n")) } });
+      const result = await run(replyCommand("42", { edit: true }, deps));
 
       expect(result.aborted).toBe(true);
     });
 
+    it("does not send when the user declines confirmation", async () => {
+      const { deps, fake } = makeDeps({ confirmGateway: { confirm: mock(() => Promise.resolve("n")) } });
+      await replyCommand("42", { edit: true }, deps);
+
+      expect(fake.smtpGateway.sendRaw).not.toHaveBeenCalled();
+    });
+
     it("skips confirmation when --yes is set", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Real message");
+      const { deps } = makeDeps();
       await replyCommand("42", { edit: true, yes: true }, deps);
 
       expect(deps.confirmGateway.confirm).not.toHaveBeenCalled();
     });
 
-    it("skips confirmation when --dry-run is set", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Real message");
+    it("skips confirmation in preview", async () => {
+      const { deps } = makeDeps();
       await replyCommand("42", { edit: true, dryRun: true }, deps);
 
       expect(deps.confirmGateway.confirm).not.toHaveBeenCalled();
     });
-
-    it("returns dryRun:true when --dry-run is set with --edit", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Real message");
-      const result = /** @type {any} */ (await replyCommand("42", { edit: true, dryRun: true }, deps));
-
-      expect(result.dryRun).toBe(true);
-    });
-
-    it("does not send when --dry-run is set with --edit", async () => {
-      const deps = makeDeps();
-      deps.editorGateway.editTempFile = mock(() => "Real message");
-      await replyCommand("42", { edit: true, dryRun: true }, deps);
-
-      expect(deps.smtpGateway.send).not.toHaveBeenCalled();
-    });
   });
 
-  describe("--dry-run", () => {
-    it("returns dryRun:true with composed message in result", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Preview", dryRun: true }, deps));
+  describe("preview", () => {
+    it("returns the composed message and route", async () => {
+      const { deps } = makeDeps();
+      const result = await run(replyCommand("42", { message: "Preview", dryRun: true }, deps));
 
-      expect(result).toMatchObject({ dryRun: true, message: expect.anything() });
+      expect(result).toMatchObject({ dryRun: true, account: "iCloud", smtpHost: "smtp.icloud.test:587" });
     });
 
-    it("does not call smtpGateway.send in dry-run mode", async () => {
-      const deps = makeDeps();
+    it("never sends", async () => {
+      const { deps, fake } = makeDeps();
       await replyCommand("42", { message: "Preview", dryRun: true }, deps);
 
-      expect(deps.smtpGateway.send).not.toHaveBeenCalled();
+      expect(fake.smtpGateway.sendRaw).not.toHaveBeenCalled();
     });
 
-    it("includes message fields in dry-run result", async () => {
-      const deps = makeDeps();
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Hello", dryRun: true }, deps));
+    it("never writes to the Sent mailbox", async () => {
+      const { deps, fake } = makeDeps();
+      await replyCommand("42", { message: "Preview", dryRun: true }, deps);
 
-      expect(result.message).toMatchObject({ from: "user@test.com", subject: "Re: Hello world" });
+      expect(fake.appended).toEqual([]);
     });
   });
 
-  describe("account iteration", () => {
-    it("stops iterating after the UID is found in first account", async () => {
-      const account = makeAccount({ smtp: { host: "smtp.test.com", port: 587, secure: false } });
-      const client = makeImapClient();
+  describe("finding the original", () => {
+    it("stops after the UID is found in the first account", async () => {
+      const { deps } = makeDeps();
+      await replyCommand("42", { message: "Reply", dryRun: true }, deps);
 
-      const deps = makeDeps({
-        forEachAccount: mock(async (_accounts, fn) => {
-          await fn(client, account);
-          await fn(client, makeAccount({ name: "Second Account" })); // should not be used
-        }),
-        simpleParser: mock(() => Promise.resolve(makeParsedEmail())),
-      });
-
-      await replyCommand("42", { message: "Reply" }, deps);
-
-      // simpleParser called once (for first account), second account not used
       expect(deps.simpleParser).toHaveBeenCalledTimes(1);
-    });
-
-    it("tries next account when UID not found in current one", async () => {
-      const account1 = makeAccount({ name: "Account 1", smtp: undefined });
-      const account2 = makeAccount({ name: "Account 2", smtp: { host: "smtp.test.com", port: 587, secure: false } });
-
-      const failClient = {
-        getMailboxLock: mock(() => Promise.resolve(makeLock())),
-        search: mock(() => Promise.resolve([])),
-        download: mock(() => {
-          throw new Error("UID not found");
-        }),
-      };
-      const successClient = makeImapClient();
-
-      const deps = makeDeps({
-        forEachAccount: mock(async (_accounts, fn) => {
-          await fn(failClient, account1);
-          await fn(successClient, account2);
-        }),
-        simpleParser: mock(async () => makeParsedEmail()),
-      });
-
-      const result = /** @type {any} */ (await replyCommand("42", { message: "Reply" }, deps));
-
-      expect(result.sent).toBe(true);
-    });
-
-    it("calls simpleParser once (only for the matching account)", async () => {
-      const account1 = makeAccount({ name: "Account 1", smtp: undefined });
-      const account2 = makeAccount({ name: "Account 2", smtp: { host: "smtp.test.com", port: 587, secure: false } });
-      let callCount = 0;
-
-      const failClient = {
-        getMailboxLock: mock(() => Promise.resolve(makeLock())),
-        search: mock(() => Promise.resolve([])),
-        download: mock(() => {
-          throw new Error("UID not found");
-        }),
-      };
-      const successClient = makeImapClient();
-
-      const deps = makeDeps({
-        forEachAccount: mock(async (_accounts, fn) => {
-          await fn(failClient, account1);
-          await fn(successClient, account2);
-        }),
-        simpleParser: mock(async () => {
-          callCount++;
-          return makeParsedEmail();
-        }),
-      });
-
-      await replyCommand("42", { message: "Reply" }, deps);
-
-      expect(callCount).toBe(1);
     });
   });
 });

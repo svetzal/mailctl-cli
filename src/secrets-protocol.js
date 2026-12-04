@@ -3,8 +3,8 @@ import { validateService } from "./secret-store.js";
 import { requireObject, validateConfig } from "./validate-json.js";
 
 export const SECRET_PROTOCOL_VERSION = 1;
-const ACCOUNT_FIELDS = new Set(["prefix", "name", "user", "host", "port", "keychainService", "smtp"]);
-const CONFIG_FIELDS = new Set(["accounts", "vendorAddressMap", "vendorDomainMap"]);
+const ACCOUNT_FIELDS = new Set(["prefix", "name", "user", "host", "port", "keychainService", "smtp", "fromAddresses"]);
+const CONFIG_FIELDS = new Set(["accounts", "vendorAddressMap", "vendorDomainMap", "defaultFrom"]);
 
 /** @param {string} value @returns {boolean} */
 function hasControlCharacters(value) {
@@ -33,17 +33,26 @@ export function validateAccounts(raw) {
     if (account.smtp !== undefined) {
       const smtp = requireObject(account.smtp, "smtp");
       if (
-        Object.keys(smtp).some((key) => !["host", "port", "secure"].includes(key)) ||
+        Object.keys(smtp).some((key) => !["host", "port", "secure", "saveToSent"].includes(key)) ||
         typeof smtp.host !== "string" ||
         !smtp.host ||
         hasControlCharacters(smtp.host) ||
         !Number.isInteger(smtp.port) ||
         Number(smtp.port) < 1 ||
         Number(smtp.port) > 65535 ||
-        typeof smtp.secure !== "boolean"
+        typeof smtp.secure !== "boolean" ||
+        (smtp.saveToSent !== undefined && typeof smtp.saveToSent !== "boolean")
       )
         throw new Error("Invalid SMTP metadata.");
     }
+    if (
+      account.fromAddresses !== undefined &&
+      (!Array.isArray(account.fromAddresses) ||
+        account.fromAddresses.some(
+          (address) => typeof address !== "string" || !address || hasControlCharacters(address),
+        ))
+    )
+      throw new Error("Invalid From addresses.");
   }
   validateConfig({ accounts: raw });
   return raw;

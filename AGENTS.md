@@ -73,7 +73,9 @@ Command orchestrators (testable, injected deps):
 Files in src/commands/ import sibling files as ./X.js and parent src/ files as ../X.js.
 src/commands/search-command.js          — Search orchestration (cross-account, date filters, dedup)
 src/commands/read-command.js            — Read orchestration (fetch, parse, account detection)
-src/commands/reply-command.js           — Reply orchestration (fetch original, compose, send via SMTP)
+src/commands/reply-command.js           — Reply orchestration (fetch original, choose From, send via the owning account)
+src/commands/send-command.js            — Send orchestration (resolve From and account, read attachments, preview or deliver)
+src/commands/message-text.js            — requireMessageSource(), resolveMessageText() — --message / --message-file / --edit body resolution shared by send and reply
 src/commands/move-command.js            — Move orchestration (multi-account, folder validation, dry-run)
 src/commands/flag-command.js            — Flag orchestration (detect mailbox, apply IMAP flags)
 src/commands/extract-attachment-command.js — Attachment extraction orchestration (BODYSTRUCTURE, download)
@@ -160,6 +162,8 @@ src/sorter.js                  — IMAP folder management, message moving
 src/downloader.js              — PDF attachment download with SHA-256 dedup
 src/mailbox-detect.js          — detectMailbox(), detectMailboxAcrossAll() — finds which mailbox contains a given UID
 src/reply.js                   — Pure reply builders: headers, body, editor template, parser
+src/sending-identity.js        — ownedAddresses(), findOwningAccount(), resolveFromAddress(), resolveSendingAccount(), chooseReplyFrom(), SendingIdentityError — which account may send as which From address (pure)
+src/deliver-message.js         — composeMessage() (nodemailer MailComposer, once, so the Sent copy matches what was sent), deliverMessage() (send, then IMAP APPEND to \Sent with \Seen), findSentMailbox(), redactSecret(), describeRoute(), summarizeMessage()
 src/thread.js                  — Thread finding logic (header search + subject fallback)
 src/inbox.js                   — fetchInbox() — inbox IMAP fetch
 src/contacts.js                — extractContacts(), aggregateContacts() — contact extraction
@@ -174,7 +178,7 @@ Gateways (thin I/O wrappers, mockable in tests):
 src/gateways/fs-gateway.js     — FileSystemGateway: thin fs/path wrapper
 src/gateways/subprocess-gateway.js — SubprocessGateway: execFileSync wrapper
 src/gateways/imap-gateway.js   — ImapGateway: imapflow wrapper
-src/gateways/smtp-gateway.js   — SmtpGateway: nodemailer wrapper
+src/gateways/smtp-gateway.js   — SmtpGateway.sendRaw(account, envelope, raw): nodemailer transport wrapper; STARTTLS required when not implicit TLS
 src/gateways/editor-gateway.js — EditorGateway: temp file + $EDITOR + read-back workflow
 src/gateways/confirm-gateway.js — ConfirmGateway: readline yes/no prompt wrapper
 src/gateways/keychain-gateway.js — KeychainGateway: macOS reads/deletes/lists via security; writes via `security -i` on stdin with a hex secret; unlocks via a native Security API call on stdin
@@ -202,10 +206,12 @@ data/                          — Runtime data (gitignored): scan results, clas
 - **macOS keychain access** — secrets are read from `~/.newt/newt-keychain-db` at runtime via `KeychainGateway` (`src/gateways/keychain-gateway.js`); `src/keychain.js` wraps the gateway to expose `loadAccountCredentials()` and `loadOpenAiKey()`; no wrapper script or env vars needed
 - **Shared helpers** — `forEachAccount()` handles connect/logout lifecycle, `filterScanMailboxes()` and `filterSearchMailboxes()` centralize mailbox exclusion logic
 - **Search dedup** — search deduplicates results by message-id header to avoid showing the same email found in multiple mailboxes (e.g. Gmail All Mail + INBOX)
+- **Sending identity** — an account owns the addresses in `fromAddresses` (or only its `user`). `send` and `reply` resolve the From address first, then send through the SMTP server of the account that owns it (`resolveSendingAccount()` in `src/sending-identity.js`), never through the account that merely holds the original. Custom-domain DMARC depends on this.
+- **Send once, file after** — `deliverMessage()` (`src/deliver-message.js`) composes the message once, sends it, then appends the Bcc-bearing copy to the account's `\Sent` mailbox unless `smtp.saveToSent` is false. A save failure after a successful send is reported in `savedToSent` and keeps exit status 0; nothing ever resends. Error text from SMTP/IMAP passes through `redactSecret()` before output.
 - **Consistent `--json`** — all commands support `--json` for machine-readable output; errors also output as JSON in that mode
 - **Boundary validation for external JSON** — all untrusted JSON is validated at the read boundary via `src/validate-json.js` before reaching core logic. `validateConfig` is called inside `loadConfig` (the file-not-found path still returns `null`; a shape error propagates as `ValidationError`). `validateSenders` / `validateClassifications` are called in `classify-command.js` and `import-classifications-command.js` (single-item commands — throw on bad shape). `validateImportEntries` is called in `import-classifications-command.js`. `validateSidecar` is called inside the `walkOutputTree` visitors in `receipt-output-tree.js` (batch traversal — caught by the surrounding try/catch and routed to `onError`+continue, exactly like a JSON parse failure). `ValidationError` carries `code: "INVALID_INPUT"` so `withErrorHandling` emits a machine-readable `--json` error.
 - **Canonical error escalation patterns for command orchestrators:**
-  - *Single-item commands* (`read`, `reply`, `search`, `extract-attachment`, `thread`, `classify`, `import-classifications`) throw on failure. The CLI layer catches these via `withErrorHandling` and formats the error for the user.
+  - *Single-item commands* (`read`, `reply`, `send`, `search`, `extract-attachment`, `thread`, `classify`, `import-classifications`) throw on failure. The CLI layer catches these via `withErrorHandling` and formats the error for the user.
   - *Batch commands* (`move`, `flag`) accumulate per-item `{ status: "failed", error: … }` entries in their result list and never throw on item-level failure. They return `{ stats, results }` even when some items failed.
   - *Thin delegators* (`scan`, `sort`, `download`, `inbox`, `contacts`, `folders`) wrap their delegate call in try/catch and re-throw via `rethrowWithPrefix()`, which prefixes the message for user-facing display, sets `{ cause }` to preserve the original error stack, and forwards `code` so `withErrorHandling` can emit machine-readable `--json` errors (e.g. `{ error: "Scan failed: …", code: "ETIMEDOUT" }`).
   - *Per-item degradation* (`processReceiptMessage`'s caller, `walkOutputTree`, `pdfToText`, `processDownloadMessage`, `searchMailboxForReceiptRecords`) — long-running batch traversals catch **operational** failures per item, emit a progress event, tally into `stats.errors` / `failures[]`, and continue. They **must** call `rethrowIfProgrammerError()` (from `src/programmer-error.js`) first so `TypeError`/`ReferenceError`/`RangeError`/`SyntaxError` escape to the command boundary. `searchMailboxForReceiptRecords` (`src/receipts/receipt-mailbox-search.js`) owns this call for both `scanForReceipts` and `searchMailboxForReceipts`, which delegate to it as thin adapters.
@@ -302,6 +308,11 @@ No weaker fallback is selected.
      "port": 993
    }
    ```
+
+   To send from the account, add `"fromAddresses": [...]` and
+   `"smtp": { "host": "smtp.example.com", "port": 465, "secure": true }`
+   (`"saveToSent": false` when the server files its own Sent copy). SMTP reuses
+   the account `user` and the same secret. Set top-level `"defaultFrom"` once.
 
 2. Provision `newt-example-imap` using `mailctl secrets set newt-example-imap --apply` (hidden prompt on both platforms). Never put secrets in command arguments.
 

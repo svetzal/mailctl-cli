@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`send` composes a new message** from one of your own addresses: `--to`, `--cc`, `--bcc` (repeatable or comma-separated), `--subject`, the body from `--message`, `--message-file` or `--edit`, repeatable `--attach <path>`, `--from <address>` and `--json`. It previews by default and sends only with `--apply`. A `--from` address that no account owns is refused with `UNOWNED_FROM`.
+- **Per-account sending identities.** An account lists the addresses it may send as in `fromAddresses` (default: its `user`). A message leaves through the SMTP server of the account that owns its From address, so a custom domain that only one provider signs for passes DKIM and DMARC. A top-level `defaultFrom` sets the From address when `--from` is absent.
+- **Sent copies.** After a successful send, the message is appended to the sending account's `\Sent` mailbox with `\Seen`, Bcc header included. `smtp.saveToSent: false` turns this off for servers that file their own copy (Gmail). If the send succeeds and the save fails, the result reports `sent: true` with `savedToSent.status: "failed"`, the text output says not to resend, and the exit status stays 0 so a retrying caller does not send twice.
+- `reply --from <address>`.
+
+### Changed
+
+- **`reply` works end to end.** It now replies from the address the original was sent to (Delivered-To, X-Original-To, To, then Cc) when one of your accounts owns it, otherwise from `defaultFrom`, and sends through the account that owns that address rather than the account where the original was found. Its preview shows the account and SMTP server it will use, and its `--json` result adds `from`, `account`, `rejected` and `savedToSent`.
+- SMTP on a port without implicit TLS now requires STARTTLS before authenticating.
+- `config.json` validation checks `fromAddresses`, the `smtp` section and `defaultFrom` when present. `secrets push --config` carries `fromAddresses` and `smtp.saveToSent`; a receiving host on 2.0.x rejects such a payload, so upgrade it first.
+- SMTP and IMAP error text from a send is scrubbed of the account password before it reaches output.
+
 ## [2.0.2] - 2026-12-03
 
 ### Fixed

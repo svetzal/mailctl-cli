@@ -23,7 +23,8 @@ export const OPENAI_SERVICE = "newt-openai-api";
  * @property {string} [keychainService]
  * @property {string} [host]
  * @property {number} [port]
- * @property {{ host: string, port: number, secure: boolean }} [smtp]
+ * @property {string[]} [fromAddresses]
+ * @property {{ host: string, port: number, secure?: boolean, saveToSent?: boolean }} [smtp]
  */
 
 /** @param {string} service @returns {{password: string, clientId: string, tenantId: string, clientSecret: string}} */
@@ -43,7 +44,7 @@ export function accountSecretServices(service) {
  *
  * @param {ConfigAccount[]} configAccounts - accounts from config.json
  * @param {KeychainGateway} keychain - keychain gateway instance
- * @returns {Array<{name: string, user: string, host: string, port: number, pass?: string, oauth2?: {clientId: string, tenantId: string, clientSecret: string}, smtp?: {host: string, port: number, secure: boolean}|null}>}
+ * @returns {Array<{name: string, user: string, host: string, port: number, pass?: string, oauth2?: {clientId: string, tenantId: string, clientSecret: string}, fromAddresses?: string[], smtp?: {host: string, port: number, secure?: boolean, saveToSent?: boolean}|null}>}
  */
 export function loadAccountCredentials(configAccounts, keychain) {
   const accounts = [];
@@ -63,16 +64,17 @@ export function loadAccountCredentials(configAccounts, keychain) {
     const clientSecret = keychain.readSecret(services.clientSecret);
 
     const smtp = acct.smtp || null;
+    const sending = acct.fromAddresses ? { smtp, fromAddresses: acct.fromAddresses } : { smtp };
 
     if (clientId && tenantId && clientSecret) {
-      accounts.push({ name: acct.name, user, host, port, oauth2: { clientId, tenantId, clientSecret }, smtp });
+      accounts.push({ name: acct.name, user, host, port, oauth2: { clientId, tenantId, clientSecret }, ...sending });
       continue;
     }
 
     // Fall back to password-based auth
     const pass = keychain.readSecret(services.password);
     if (pass) {
-      accounts.push({ name: acct.name, user, pass, host, port, smtp });
+      accounts.push({ name: acct.name, user, pass, host, port, ...sending });
     }
   }
 

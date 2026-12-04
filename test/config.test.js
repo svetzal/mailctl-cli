@@ -6,6 +6,7 @@ import { ValidationError } from "../src/validate-json.js";
 const {
   getConfigAccounts,
   getConfigCanadianDomains,
+  getConfigDefaultFrom,
   getConfigDownloadDir,
   getConfigInvoiceBlocklist,
   getConfigSelfAddresses,
@@ -217,6 +218,16 @@ describe("getConfigSmtp", () => {
     const config = { accounts: [{ name: "Test", prefix: "TEST" }] };
 
     expect(getConfigSmtp("Test", config)).toBeNull();
+  });
+});
+
+describe("getConfigDefaultFrom", () => {
+  it("returns the configured default From address", () => {
+    expect(getConfigDefaultFrom({ defaultFrom: "me@example.com" })).toBe("me@example.com");
+  });
+
+  it("returns undefined when none is configured", () => {
+    expect(getConfigDefaultFrom({})).toBeUndefined();
   });
 });
 

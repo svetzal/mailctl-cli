@@ -229,6 +229,24 @@ describe("loadAccountCredentials", () => {
     expect(result[0].smtp).toEqual(smtp);
   });
 
+  it("carries the account's From addresses through", () => {
+    const accounts = [
+      {
+        prefix: "TEST",
+        name: "Test",
+        user: "a@b.com",
+        keychainService: "test-svc",
+        host: "imap.test.com",
+        fromAddresses: ["a@b.com", "alias@b.com"],
+      },
+    ];
+    const keychain = mockKeychain({ "test-svc": "pw" });
+
+    const result = loadAccountCredentials(accounts, keychain);
+
+    expect(result[0].fromAddresses).toEqual(["a@b.com", "alias@b.com"]);
+  });
+
   it("sets smtp to null when not in config", () => {
     const accounts = [
       { prefix: "TEST", name: "Test", user: "a@b.com", keychainService: "test-svc", host: "imap.test.com", port: 993 },
