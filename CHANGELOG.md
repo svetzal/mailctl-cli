@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-03
+
 ### Fixed
 
 - **`secrets set --apply` and `secrets import --apply` work on macOS again.** The write path drove `SecKeychainFindGenericPassword`, `SecKeychainAddGenericPassword` and `SecKeychainItemModifyAttributesAndData` through the JXA bridge, which does not pass `NSData.bytes` as a pointer: the find call returned `errSecParam` (-50) for existing and missing items alike, so every write reported `failed`, and a direct add stored the text `[object Ref]` as the service and account. Writes now send one `add-generic-password -U -a mailctl -s <service> -X <hex> <keychain>` command to `/usr/bin/security -i` on stdin. The secret is hex-encoded, so it never reaches argv and the interactive parser never sees its quotes or backslashes. `-U` keeps create-or-update semantics, and account `mailctl` matches existing items.
