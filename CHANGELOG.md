@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-04
+
 ### Added
 
 - **`send` composes a new message** from one of your own addresses: `--to`, `--cc`, `--bcc` (repeatable or comma-separated), `--subject`, the body from `--message`, `--message-file` or `--edit`, repeatable `--attach <path>`, `--from <address>` and `--json`. It previews by default and sends only with `--apply`. A `--from` address that no account owns is refused with `UNOWNED_FROM`.
