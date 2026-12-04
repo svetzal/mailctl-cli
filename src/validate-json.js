@@ -120,7 +120,8 @@ export function optionalString(obj, key, label) {
 /**
  * Validates the shape of config.json.
  * Accounts must be an array; each account must have string `prefix` and `name`.
- * If `port` is present it must be a number.
+ * If `port` is present it must be a number. Sending fields (`fromAddresses`,
+ * `smtp`, top-level `defaultFrom`) are checked when present.
  *
  * @param {unknown} raw
  * @returns {Record<string, unknown>}
@@ -136,9 +137,38 @@ export function validateConfig(raw) {
       if ("port" in acct && acct.port !== undefined) {
         requireNumber(acct, "port", `config.json: accounts[${i}].port`);
       }
+      validateSendingFields(acct, `config.json: accounts[${i}]`);
     }
   }
+  optionalString(config, "defaultFrom", "config.json: defaultFrom");
   return config;
+}
+
+/**
+ * When present, `fromAddresses` must be a list of strings and `smtp` must name
+ * a host and port; `secure` and `saveToSent` are optional booleans.
+ *
+ * @param {Record<string, unknown>} acct
+ * @param {string} label
+ */
+function validateSendingFields(acct, label) {
+  if (acct.fromAddresses !== undefined) {
+    const addresses = requireArray(acct.fromAddresses, `${label}.fromAddresses`);
+    addresses.forEach((address, j) => {
+      if (typeof address !== "string") {
+        throw new ValidationError(`${label}.fromAddresses[${j}] must be a string, got ${typeof address}`);
+      }
+    });
+  }
+  if (acct.smtp === undefined || acct.smtp === null) return;
+  const smtp = requireObject(acct.smtp, `${label}.smtp`);
+  requireString(smtp, "host", `${label}.smtp.host`);
+  requireNumber(smtp, "port", `${label}.smtp.port`);
+  for (const key of ["secure", "saveToSent"]) {
+    if (smtp[key] !== undefined && typeof smtp[key] !== "boolean") {
+      throw new ValidationError(`${label}.smtp.${key} must be a boolean when present, got ${typeof smtp[key]}`);
+    }
+  }
 }
 
 /**

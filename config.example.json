@@ -1,4 +1,5 @@
 {
+  "defaultFrom": "you@yourdomain.com",
   "accounts": [
     {
       "prefix": "ICLOUD",
@@ -6,7 +7,9 @@
       "user": "you@icloud.com",
       "keychainService": "newt-icloud-imap",
       "host": "imap.mail.me.com",
-      "port": 993
+      "port": 993,
+      "fromAddresses": ["you@yourdomain.com", "you@icloud.com"],
+      "smtp": { "host": "smtp.mail.me.com", "port": 587, "secure": false }
     },
     {
       "prefix": "GMAIL",
@@ -14,7 +17,9 @@
       "user": "you@gmail.com",
       "keychainService": "newt-gmail-imap",
       "host": "imap.gmail.com",
-      "port": 993
+      "port": 993,
+      "fromAddresses": ["you@gmail.com"],
+      "smtp": { "host": "smtp.gmail.com", "port": 465, "secure": true, "saveToSent": false }
     },
     {
       "prefix": "M365",

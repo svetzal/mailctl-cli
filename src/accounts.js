@@ -23,7 +23,7 @@ const LEGACY_PREFIXES = ["ICLOUD", "GMAIL", "M365", "LIVE", "MOJILITY"];
  *
  * @param {KeychainGatewayType} [keychain] - injectable credential reader (defaults to real implementation)
  * @param {() => import("./keychain.js").ConfigAccount[]} [readConfigAccounts]
- * @returns {Array<{name: string, user: string, host: string, port: number, pass?: string, oauth2?: {clientId: string, tenantId: string, clientSecret: string}, smtp?: {host: string, port: number, secure: boolean}|null}>}
+ * @returns {Array<{name: string, user: string, host: string, port: number, pass?: string, oauth2?: {clientId: string, tenantId: string, clientSecret: string}, fromAddresses?: string[], smtp?: {host: string, port: number, secure?: boolean, saveToSent?: boolean}|null}>}
  */
 export function loadAccounts(keychain = createSecretStore(), readConfigAccounts = getConfigAccounts) {
   const configAccounts = readConfigAccounts();

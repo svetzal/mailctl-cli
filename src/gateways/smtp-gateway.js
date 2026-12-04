@@ -5,32 +5,31 @@ import { createTransport } from "nodemailer";
 
 export class SmtpGateway {
   /**
-   * @param {Object} account - { user, pass, smtp: { host, port, secure } }
-   * @param {Object} message - { from, to, cc, subject, text, inReplyTo, references }
-   * @returns {Promise<{ messageId: string, accepted: string[] }>}
+   * Send an already-composed RFC 5322 message. Port 465 style servers use
+   * implicit TLS (`secure: true`); every other port must upgrade with STARTTLS
+   * before authenticating, so the password never crosses the wire in clear.
+   *
+   * @param {{ user: string, pass?: string, smtp: { host: string, port: number, secure?: boolean } }} account
+   * @param {{ from: string | false, to: string[] }} envelope
+   * @param {Buffer} raw
+   * @returns {Promise<{ accepted: string[], rejected: string[] }>}
    */
-  async send(account, message) {
+  async sendRaw(account, envelope, raw) {
+    const secure = account.smtp.secure ?? false;
     const transport = createTransport({
       host: account.smtp.host,
       port: account.smtp.port,
-      secure: account.smtp.secure ?? false,
-      auth: {
-        user: account.user,
-        pass: account.pass,
-      },
+      secure,
+      requireTLS: !secure,
+      auth: { user: account.user, pass: account.pass },
     });
 
     try {
-      const info = await transport.sendMail({
-        from: message.from,
-        to: message.to,
-        cc: message.cc,
-        subject: message.subject,
-        text: message.text,
-        inReplyTo: message.inReplyTo,
-        references: message.references,
-      });
-      return { messageId: info.messageId, accepted: info.accepted || [] };
+      const info = await transport.sendMail({ envelope, raw });
+      return {
+        accepted: (info.accepted ?? []).map(String),
+        rejected: (info.rejected ?? []).map(String),
+      };
     } finally {
       transport.close();
     }

@@ -192,6 +192,48 @@ describe("validateConfig", () => {
       /accounts\[0\]\.port/,
     );
   });
+
+  describe("sending fields", () => {
+    const sendingAccount = (overrides = {}) => ({
+      prefix: "A",
+      name: "Acct",
+      fromAddresses: ["me@example.com"],
+      smtp: { host: "smtp.example.com", port: 465, secure: true, saveToSent: false },
+      ...overrides,
+    });
+
+    it("accepts fromAddresses, smtp and defaultFrom", () => {
+      const cfg = { defaultFrom: "me@example.com", accounts: [sendingAccount()] };
+      expect(validateConfig(cfg)).toBe(cfg);
+    });
+
+    it("rejects fromAddresses that is not a list", () => {
+      expect(() => validateConfig({ accounts: [sendingAccount({ fromAddresses: "me@example.com" })] })).toThrow(
+        /accounts\[0\]\.fromAddresses/,
+      );
+    });
+
+    it("rejects a non-string From address", () => {
+      expect(() => validateConfig({ accounts: [sendingAccount({ fromAddresses: [42] })] })).toThrow(
+        /fromAddresses\[0\] must be a string/,
+      );
+    });
+
+    it("rejects an smtp section without a host", () => {
+      expect(() => validateConfig({ accounts: [sendingAccount({ smtp: { port: 465 } })] })).toThrow(
+        /accounts\[0\]\.smtp\.host/,
+      );
+    });
+
+    it("rejects a non-boolean saveToSent", () => {
+      const smtp = { host: "smtp.example.com", port: 465, saveToSent: "no" };
+      expect(() => validateConfig({ accounts: [sendingAccount({ smtp })] })).toThrow(/smtp\.saveToSent/);
+    });
+
+    it("rejects a non-string defaultFrom", () => {
+      expect(() => validateConfig({ defaultFrom: ["me@example.com"] })).toThrow(/defaultFrom/);
+    });
+  });
 });
 
 // ── validateSenders ───────────────────────────────────────────────────────────

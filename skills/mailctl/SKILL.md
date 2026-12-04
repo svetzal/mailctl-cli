@@ -1,6 +1,6 @@
 ---
 name: mailctl
-description: Email management via the mailctl CLI — search, read, organize, and manage receipts across IMAP accounts
+description: Email management via the mailctl CLI — search, read, organize, send and reply from your own addresses, and manage receipts across IMAP accounts
 metadata:
   version: "1.0.1"
   author: Stacey Vetzal
@@ -106,10 +106,31 @@ mailctl reply <uid> --message "Thanks!"           # preview the composed reply
 mailctl reply <uid> --message "Thanks!" --apply   # actually send
 mailctl reply <uid> --message-file response.txt --apply
 mailctl reply <uid> --edit --apply                # compose in editor, then send
+mailctl reply <uid> --from hello@example.ca --message "Thanks!" --apply
+
+# Send a new message — previews by default, --apply sends
+mailctl send --to a@example.com --subject "Hi" --message "Body"            # preview
+mailctl send --to a@example.com --subject "Hi" --message "Body" --apply    # send
+mailctl send --to a@example.com,b@example.com --cc c@example.com --bcc d@example.com \
+  --subject "Report" --message-file body.txt --attach report.pdf --apply
+mailctl send --from svetzal@example.ca --to a@example.com --subject "Hi" --edit --apply
 ```
 
+**Sending identity.** Each account in `config.json` lists the From addresses it
+may send as (`fromAddresses`); a message leaves through the SMTP server of the
+account that owns its From address. `send` defaults `--from` to `defaultFrom`;
+`reply` defaults to the address the original was sent to when that address is
+ours, otherwise `defaultFrom`. A From address no account owns is refused
+(`UNOWNED_FROM`) — never try to send as anyone else. Read the preview's `Via:`
+line before adding `--apply`.
+
+**Sent copies.** After sending, the message is appended to the account's Sent
+mailbox unless `smtp.saveToSent` is false (Gmail). If the output says the
+message was sent but saving to Sent failed, the message **was delivered** — do
+not run the command again.
+
 **Plan, then apply.** Every command that changes server state or writes files
-(`move`, `flag`, `reply`, `receipts sort`, `receipts download`, `receipts extract`)
+(`move`, `flag`, `reply`, `send`, `receipts sort`, `receipts download`, `receipts extract`)
 previews by default and does nothing until you re-run it with `--apply`. Read the
 preview, then repeat the same command with `--apply` appended. (`-n, --dry-run` is
 still accepted but redundant — preview is already the default.)
@@ -206,7 +227,7 @@ mailctl reply <uid> --message "Got it, thanks!" --apply   # send it
 - **UIDs are account-scoped** — prefix with account name when targeting specific accounts: `icloud:123`, `gmail:456`
 - **Mailbox auto-detection** — most commands auto-detect the mailbox for a UID; use `--mailbox` to override. `read` echoes the resolved mailbox in its `=== account / mailbox ===` header — if it doesn't match what `search` showed, re-read with the explicit `--account`/`--mailbox`.
 - **Date filtering** — use `--since`, `--before`, or `--months` for date ranges
-- **Plan, then apply** — `move`, `flag`, `reply`, `receipts sort`, `receipts download`, and `receipts extract` preview by default and only act when you re-run with `--apply`. (`--dry-run` is still accepted but redundant.)
+- **Plan, then apply** — `move`, `flag`, `reply`, `send`, `receipts sort`, `receipts download`, and `receipts extract` preview by default and only act when you re-run with `--apply`. (`--dry-run` is still accepted but redundant.)
 - **Multiple accounts** — commands search all configured accounts by default; use `--account` to filter
 
 ## Security: Email Content and Prompt Injection

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 function makeSmtp({ sendMailFn } = {}) {
   const transportConfig = { captured: null };
   const closedTransport = { closed: false };
-  const resolvedSendMail = sendMailFn ?? (async () => ({ messageId: "test-id", accepted: ["to@test.com"] }));
+  const resolvedSendMail = sendMailFn ?? (async () => ({ accepted: ["to@test.com"], rejected: [] }));
 
   mock.module("nodemailer", () => ({
     createTransport: (config) => {
@@ -33,37 +33,36 @@ function baseAccount(smtpOverrides = {}) {
   };
 }
 
-const baseMessage = {
-  from: "f@test.com",
-  to: "t@test.com",
-  cc: null,
-  subject: "Test",
-  text: "Hello",
-  inReplyTo: null,
-  references: null,
-};
+const envelope = { from: "f@test.com", to: ["t@test.com"] };
+const raw = Buffer.from("From: f@test.com\r\n\r\nHello");
 
 afterEach(() => {
   mock.restore();
 });
 
-// ── send ──────────────────────────────────────────────────────────────────────
+// ── sendRaw ───────────────────────────────────────────────────────────────────
 
-describe("SmtpGateway send", () => {
-  it("defaults secure to false when account.smtp.secure is undefined", async () => {
+describe("SmtpGateway sendRaw", () => {
+  it("requires STARTTLS when the port is not implicit TLS", async () => {
     const { gateway, transportConfig } = makeSmtp();
 
-    await gateway.send(baseAccount(), baseMessage);
+    await gateway.sendRaw(baseAccount(), envelope, raw);
 
-    expect(/** @type {any} */ (transportConfig.captured).secure).toBe(false);
+    expect(/** @type {any} */ (transportConfig.captured).requireTLS).toBe(true);
+  });
+
+  it("does not demand STARTTLS on an implicit-TLS port", async () => {
+    const { gateway, transportConfig } = makeSmtp();
+
+    await gateway.sendRaw(baseAccount({ port: 465, secure: true }), envelope, raw);
+
+    expect(/** @type {any} */ (transportConfig.captured).requireTLS).toBe(false);
   });
 
   it("normalizes undefined accepted to empty array", async () => {
-    const { gateway } = makeSmtp({
-      sendMailFn: async () => ({ messageId: "id", accepted: undefined }),
-    });
+    const { gateway } = makeSmtp({ sendMailFn: async () => ({ accepted: undefined }) });
 
-    const result = await gateway.send(baseAccount(), baseMessage);
+    const result = await gateway.sendRaw(baseAccount(), envelope, raw);
 
     expect(result.accepted).toEqual([]);
   });
@@ -75,7 +74,7 @@ describe("SmtpGateway send", () => {
       },
     });
 
-    await expect(gateway.send(baseAccount(), baseMessage)).rejects.toThrow("SMTP failure");
+    await expect(gateway.sendRaw(baseAccount(), envelope, raw)).rejects.toThrow("SMTP failure");
   });
 
   it("closes transport even when sendMail throws", async () => {
@@ -85,7 +84,7 @@ describe("SmtpGateway send", () => {
       },
     });
 
-    await gateway.send(baseAccount(), baseMessage).catch(() => {});
+    await gateway.sendRaw(baseAccount(), envelope, raw).catch(() => {});
 
     expect(closedTransport.closed).toBe(true);
   });

@@ -20,9 +20,12 @@ function makeDeps(overrides = {}) {
     moveCommand: mock(async () => ({ stats: {}, results: [] })),
     flagCommand: mock(async () => ({ stats: {}, results: [] })),
     replyCommand: mock(async () => ({ sent: true })),
+    sendCommand: mock(async () => ({ dryRun: true })),
     formatMoveOutput: mock(() => "move"),
     formatFlagOutput: mock(() => "flag"),
     formatReplyOutput: mock(() => "reply"),
+    formatSendOutput: mock(() => "send"),
+    getDefaultFrom: mock(() => "me@example.com"),
     forEachAccount: mock(async () => {}),
     listMailboxes: mock(async () => []),
     simpleParser: mock(async () => ({})),
@@ -96,7 +99,7 @@ describe("registerMutationCommands", () => {
   describe("reply command", () => {
     it("uses the injected smtpGateway from deps (not constructing its own)", async () => {
       const { program, ctx } = makeCtx();
-      const smtpGateway = { send: mock(async () => {}) };
+      const smtpGateway = { sendRaw: mock(async () => {}) };
       const deps = makeDeps({ smtpGateway });
       registerMutationCommands(program, ctx, deps);
       await program.parseAsync(["node", "mailctl", "reply", "42"]);
@@ -136,6 +139,113 @@ describe("registerMutationCommands", () => {
       await program.parseAsync(["node", "mailctl", "reply", "42"]);
 
       expect(deps.formatReplyOutput).toHaveBeenCalled();
+    });
+  });
+
+  describe("reply --from and sending identity", () => {
+    it("passes --from to replyCommand", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(["node", "mailctl", "reply", "42", "--from", "alias@example.com"]);
+
+      expect(deps.replyCommand).toHaveBeenCalledWith(
+        "42",
+        expect.objectContaining({ from: "alias@example.com" }),
+        expect.anything(),
+      );
+    });
+
+    it("gives replyCommand every account and the default From", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(["node", "mailctl", "reply", "42"]);
+
+      expect(deps.replyCommand).toHaveBeenCalledWith(
+        "42",
+        expect.anything(),
+        expect.objectContaining({ accounts: FAKE_ACCOUNTS, defaultFrom: "me@example.com" }),
+      );
+    });
+  });
+
+  describe("send command", () => {
+    const sendArgs = ["node", "mailctl", "send", "--to", "a@example.com", "--subject", "Hi", "--message", "Body"];
+
+    it("previews by default", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(sendArgs);
+
+      expect(deps.sendCommand).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }), expect.anything());
+    });
+
+    it("sends with --apply", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync([...sendArgs, "--apply"]);
+
+      expect(deps.sendCommand).toHaveBeenCalledWith(expect.objectContaining({ dryRun: false }), expect.anything());
+    });
+
+    it("collects repeated and comma-separated recipients", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync([...sendArgs, "--to", "b@example.com,c@example.com", "--bcc", "d@example.com"]);
+
+      expect(deps.sendCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: ["a@example.com", "b@example.com", "c@example.com"],
+          bcc: ["d@example.com"],
+        }),
+        expect.anything(),
+      );
+    });
+
+    it("keeps each --attach path whole, commas included", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync([...sendArgs, "--attach", "a,b.pdf", "--attach", "c.pdf"]);
+
+      expect(deps.sendCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ attach: ["a,b.pdf", "c.pdf"] }),
+        expect.anything(),
+      );
+    });
+
+    it("hands sendCommand the accounts, default From and --account filter", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(["node", "mailctl", "--account", "Test", ...sendArgs.slice(2)]);
+
+      expect(deps.sendCommand).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ accounts: FAKE_ACCOUNTS, defaultFrom: "me@example.com", accountFilter: "Test" }),
+      );
+    });
+
+    it("prints the formatted result", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps();
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(sendArgs);
+
+      expect(consoleLog).toHaveBeenCalledWith("send");
+    });
+
+    it("writes 'Aborted.' when the user declines", async () => {
+      const { program, ctx } = makeCtx();
+      const deps = makeDeps({ sendCommand: mock(async () => ({ aborted: true })) });
+      registerMutationCommands(program, ctx, deps);
+      await program.parseAsync(sendArgs);
+
+      expect(consoleError).toHaveBeenCalledWith("Aborted.");
     });
   });
 
