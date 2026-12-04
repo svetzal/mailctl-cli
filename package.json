@@ -1,6 +1,6 @@
 {
   "name": "mailctl-cli",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Personal email operations tool — receipt sorting, search, folder management, and more",
   "type": "module",
   "main": "src/index.js",
