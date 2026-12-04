@@ -10,7 +10,6 @@ const {
   getConfigDownloadDir,
   getConfigInvoiceBlocklist,
   getConfigSelfAddresses,
-  getConfigSmtp,
   getConfigVendorAddressMap,
   getConfigVendorDomainMap,
   loadConfig,
@@ -190,34 +189,6 @@ describe("getConfigVendorDomainMap", () => {
 
   it("returns an empty object when vendorDomainMap field is missing", () => {
     expect(getConfigVendorDomainMap({})).toEqual({});
-  });
-});
-
-describe("getConfigSmtp", () => {
-  it("returns SMTP config for a matching account", () => {
-    const smtp = { host: "smtp.test.com", port: 587, secure: true };
-    const config = { accounts: [{ name: "Test", prefix: "TEST", smtp }] };
-
-    expect(getConfigSmtp("Test", config)).toEqual(smtp);
-  });
-
-  it("matches case-insensitively", () => {
-    const smtp = { host: "smtp.test.com", port: 587, secure: true };
-    const config = { accounts: [{ name: "Test", prefix: "TEST", smtp }] };
-
-    expect(getConfigSmtp("test", config)).toEqual(smtp);
-  });
-
-  it("returns null when no account matches", () => {
-    const config = { accounts: [{ name: "Other", prefix: "OTHER" }] };
-
-    expect(getConfigSmtp("Test", config)).toBeNull();
-  });
-
-  it("returns null when account has no smtp config", () => {
-    const config = { accounts: [{ name: "Test", prefix: "TEST" }] };
-
-    expect(getConfigSmtp("Test", config)).toBeNull();
   });
 });
 

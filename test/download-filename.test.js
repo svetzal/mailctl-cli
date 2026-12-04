@@ -15,7 +15,6 @@ function makeModule(addressMap = {}) {
     getConfigInvoiceBlocklist: () => [],
     getConfigVendorAddressMap: () => addressMap,
     getConfigVendorDomainMap: () => ({}),
-    getConfigSmtp: () => null,
     getConfigCanadianDomains: () => [],
     getConfigDownloadDir: () => "/tmp",
   }));
