@@ -102,19 +102,6 @@ export function getConfigVendorDomainMap(config = loadConfig()) {
 }
 
 /**
- * Get SMTP config for an account by name (case-insensitive match).
- * @param {string} accountName
- * @param {Object|null} [config] - optional pre-loaded config (loads from disk when omitted)
- * @returns {{ host: string, port: number, secure?: boolean, saveToSent?: boolean } | null}
- */
-export function getConfigSmtp(accountName, config = loadConfig()) {
-  const accounts = getConfigAccounts(config);
-  const lower = accountName.toLowerCase();
-  const acct = accounts.find((a) => a.name?.toLowerCase() === lower || a.prefix?.toLowerCase() === lower);
-  return acct?.smtp ?? null;
-}
-
-/**
  * Get the From address used when a command is not given --from.
  * @param {Object|null} [config] - optional pre-loaded config (loads from disk when omitted)
  * @returns {string|undefined}
