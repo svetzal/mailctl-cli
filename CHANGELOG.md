@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`secrets set --apply` and `secrets import --apply` work on macOS again.** The write path drove `SecKeychainFindGenericPassword`, `SecKeychainAddGenericPassword` and `SecKeychainItemModifyAttributesAndData` through the JXA bridge, which does not pass `NSData.bytes` as a pointer: the find call returned `errSecParam` (-50) for existing and missing items alike, so every write reported `failed`, and a direct add stored the text `[object Ref]` as the service and account. Writes now send one `add-generic-password -U -a mailctl -s <service> -X <hex> <keychain>` command to `/usr/bin/security -i` on stdin. The secret is hex-encoded, so it never reaches argv and the interactive parser never sees its quotes or backslashes. `-U` keeps create-or-update semantics, and account `mailctl` matches existing items.
+- **macOS refuses secrets that the read path cannot return unchanged.** `security find-generic-password -w` prints a value verbatim only when it is printable ASCII and prints hex otherwise, and the read path trims. A value with a newline (including the one `echo` adds), a tab, a non-ASCII character or a leading or trailing space now fails with the `MAC_SECRET_CHARACTERS` diagnostic, and nothing is stored. A value too long for one `security -i` line (4096 characters, about 1,800 bytes of secret) fails with `MAC_SECRET_TOO_LONG`; a longer line would be split into separate commands.
+- **macOS writes refuse a missing Newt keychain file.** `security -i` silently writes to the login keychain when the named keychain file does not exist.
+
 ### Changed
 
 - Upgraded `mojentic` from 2.1.0 to 3.0.0. The receipt-extraction calls (`OpenAIGateway`, `LlmBroker`, `generateObject`, `isOk`, `Message`) keep the same signatures, so no source changes were needed.

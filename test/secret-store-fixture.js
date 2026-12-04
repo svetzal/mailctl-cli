@@ -83,6 +83,13 @@ export function fixture({
     },
   };
   for (const service of Object.keys(secrets)) files.set(`${DIRECTORY}/${service}.cred`, Buffer.from(CIPHERTEXT));
-  const store = createSecretStore({ platform, subprocess, filesystem, home: "/home/stacey", username: "stacey" });
+  const store = createSecretStore({
+    platform,
+    subprocess,
+    filesystem,
+    home: "/home/stacey",
+    username: "stacey",
+    keychainExists: () => true,
+  });
   return { store, calls, files, io, filesystem, subprocess };
 }

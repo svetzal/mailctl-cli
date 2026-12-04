@@ -5,6 +5,10 @@ const REMEDIES = {
   TPM2_CHECK_FAILED: "TPM2 availability check failed. Enable TPM2 and install systemd TPM2 support.",
   ENCRYPT_FAILED: "TPM2 encryption failed. Check TPM2 availability and credential binding.",
   DECRYPT_FAILED: "TPM2 decryption failed. Check TPM2 availability and credential binding.",
+  MAC_SECRET_CHARACTERS:
+    "macOS secret storage accepts printable ASCII only, with no leading or trailing space. Remove newlines (including a trailing newline from echo), tabs and non-ASCII characters. Nothing was stored.",
+  MAC_SECRET_TOO_LONG:
+    "The secret is too long for macOS secret storage (the security command line is limited to 4096 characters, about 1,800 bytes of secret). Nothing was stored.",
 };
 /** @typedef {keyof typeof REMEDIES} SecretFailureCode */
 /** @typedef {{code: SecretFailureCode, remedy: string, username?: string}} SecretDiagnostic */

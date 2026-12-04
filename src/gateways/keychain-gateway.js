@@ -1,5 +1,8 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { addGenericPasswordLine, isRoundTrippableMacSecret, MAX_INTERACTIVE_LINE } from "../macos-keychain-write.js";
+import { secretStoreFailure } from "../secret-diagnostics.js";
 import { SubprocessGateway } from "./subprocess-gateway.js";
 
 const SECURITY = "/usr/bin/security";
@@ -11,10 +14,15 @@ const OPTIONS = {
 };
 
 export class KeychainGateway {
-  /** @param {SubprocessGateway} [subprocess] @param {string} [home] */
-  constructor(subprocess = new SubprocessGateway(), home = homedir()) {
+  /**
+   * @param {SubprocessGateway} [subprocess]
+   * @param {string} [home]
+   * @param {(path: string) => boolean} [keychainExists]
+   */
+  constructor(subprocess = new SubprocessGateway(), home = homedir(), keychainExists = existsSync) {
     this.subprocess = subprocess;
     this.keychainPath = join(home, ".newt", "newt-keychain-db");
+    this.keychainExists = keychainExists;
   }
 
   /** @returns {void} */
@@ -47,18 +55,23 @@ check($.SecKeychainUnlock(keychain[0], data.length, data.bytes, true));`);
     }
   }
 
-  /** @param {string} service @param {string} secret @returns {void} */
+  /**
+   * Creates or updates the item through `security -i`. The command, with the
+   * hex-encoded secret, travels only on stdin.
+   * @param {string} service @param {string} secret @returns {void}
+   */
   writeSecret(service, secret) {
-    this.nativeCall(`const service = $(${JSON.stringify(service)}).dataUsingEncoding($.NSUTF8StringEncoding);
-const data = $(${JSON.stringify(secret)}).dataUsingEncoding($.NSUTF8StringEncoding);
-const item = Ref();
-const status = $.SecKeychainFindGenericPassword(keychain[0], service.length, service.bytes, 0, null, null, null, item);
-if (status === -25300) {
-  check($.SecKeychainAddGenericPassword(keychain[0], service.length, service.bytes, service.length, service.bytes, data.length, data.bytes, null));
-} else {
-  check(status);
-  check($.SecKeychainItemModifyAttributesAndData(item[0], null, data.length, data.bytes));
-}`);
+    if (!isRoundTrippableMacSecret(secret)) throw secretStoreFailure("MAC_SECRET_CHARACTERS");
+    const line = addGenericPasswordLine(service, secret, this.keychainPath);
+    if (line.length > MAX_INTERACTIVE_LINE) throw secretStoreFailure("MAC_SECRET_TOO_LONG");
+    // `security -i` silently writes to the login keychain when the named keychain file is missing.
+    if (!this.keychainExists(this.keychainPath)) throw new Error("Newt keychain not found.");
+    try {
+      this.subprocess.execFileSync(SECURITY, ["-i"], { ...OPTIONS, input: `${line}\n` });
+    } catch {
+      // Subprocess errors can include stdin and stderr, which may echo the encoded secret. Never attach their cause.
+      throw new Error("macOS secret-store operation failed.");
+    }
   }
 
   /** @param {string} service @returns {void} */
@@ -80,7 +93,7 @@ if (status === -25300) {
     }
   }
 
-  /** Native APIs accept arbitrary UTF-8, including newlines, without an interactive command parser. @param {string} body */
+  /** Runs a JXA Security-framework script supplied on stdin. Used only to unlock. @param {string} body */
   nativeCall(body) {
     const input = `ObjC.import('Foundation');
 ObjC.import('Security');

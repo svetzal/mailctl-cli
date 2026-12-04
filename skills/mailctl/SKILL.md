@@ -27,6 +27,7 @@ line: `<username> ALL=(root) NOPASSWD: /usr/bin/systemd-creds`.
 Never put secrets in argv, environment options, plaintext files or agent output.
 Provision with `mailctl secrets set <service> --apply` at the hidden prompt on either platform.
 `--stdin` requires a trusted non-terminal pipe; never use shell literals, variables or secret files.
+On macOS a secret must be printable ASCII with no leading or trailing space or newline; others fail with `MAC_SECRET_CHARACTERS`.
 `secrets list --json` reports availability for expected account/OAuth2/OpenAI names. `secrets rm
 <service>` and `secrets push <user@host>` preview by default; add `--apply` to execute. Push uses
 one SSH login shell and stdin, with optional `--config` for validated non-secret account metadata.

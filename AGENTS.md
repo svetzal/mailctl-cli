@@ -177,7 +177,8 @@ src/gateways/imap-gateway.js   — ImapGateway: imapflow wrapper
 src/gateways/smtp-gateway.js   — SmtpGateway: nodemailer wrapper
 src/gateways/editor-gateway.js — EditorGateway: temp file + $EDITOR + read-back workflow
 src/gateways/confirm-gateway.js — ConfirmGateway: readline yes/no prompt wrapper
-src/gateways/keychain-gateway.js — KeychainGateway: macOS reads/deletes/lists via security; unlocks/writes via native Security APIs on stdin
+src/gateways/keychain-gateway.js — KeychainGateway: macOS reads/deletes/lists via security; writes via `security -i` on stdin with a hex secret; unlocks via a native Security API call on stdin
+src/macos-keychain-write.js    — pure macOS write rules: printable-ASCII check, `security -i` line builder, 4096-character line limit
 src/secret-store.js — createSecretStore(): platform selection, LinuxSecretStore TPM2 operations, unsupported-platform errors; read/write/delete/listNames library API
 src/gateways/credential-filesystem-gateway.js — thin credential-only filesystem operations with explicit permissions
 test/fake-fs.js                — makeFakeFs(): shared in-memory FileSystemGateway double for tests
