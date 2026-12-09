@@ -147,7 +147,7 @@
 
     "mojentic": ["mojentic@3.0.0", "", { "dependencies": { "gpt-tokenizer": "^4.0.0", "zod": "^4.6.5" } }, "sha512-uAhu4AW/ZLfJKiy6qmHgE2O7UCdmy5AX6ulPMsMsIuWcrGcw1WCkQSUWNP9pdk0X6cSDv5qjR0cSc80Tg+gzFg=="],
 
-    "nodemailer": ["nodemailer@10.6.4", "", {}, "sha512-uyC6SAynzDI8ANWhtOHb0crABGYgcCGXDLaavYYIH/NqL8upzRfAL/SW8LXPPx93JVFAqKMV6TFTPTc1HfRvxQ=="],
+    "nodemailer": ["nodemailer@10.6.5", "", {}, "sha512-1ddDjFAIlMzUZv8U3Sfi8ajJetrJP1GBTDM2b6V6Kz9ootDcuuh/2hH5k59s3W27r6/egwAEU3i8ob9doNiE/g=="],
 
     "on-exit-leak-free": ["on-exit-leak-free@2.1.2", "", {}, "sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA=="],
 
