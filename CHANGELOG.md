@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded `cmx-core` from 0.5.0 to 0.6.0. `mailctl init` now leaves the installed skill copies and the cmx lock files as they were when an install fails partway. The installer APIs that `init` uses keep the same signatures, so no source changes were needed.
+
 ## [2.1.0] - 2026-12-04
 
 ### Added
