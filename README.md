@@ -283,7 +283,7 @@ mailctl receipts extract --timeout 60 --apply      # per-message timeout in seco
 mailctl receipts extract --budget 300 --apply      # overall wall-clock cap in seconds
 ```
 
-Downloads receipt PDFs and writes a JSON sidecar alongside each one with extracted metadata (vendor, amount, invoice number, date). Uses LLM (gpt-5-mini via mojentic) when an OpenAI API key is available; falls back to pattern-based extraction.
+Downloads receipt PDFs and writes a JSON sidecar alongside each one with extracted metadata (vendor, amount, invoice number, date). Uses LLM (gpt-6-luna via mojentic) when an OpenAI API key is available; falls back to pattern-based extraction.
 
 **Incremental progress:** Per-message progress (`[i/total] vendor — subject`) is emitted to stderr immediately as each message begins, so long runs are observable and never appear frozen.
 

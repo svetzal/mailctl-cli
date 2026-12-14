@@ -108,7 +108,7 @@ export function createLlmBroker(openAiKey = null, onProgress = () => {}) {
   if (!apiKey) return null;
   try {
     const gateway = new OpenAIGateway(apiKey);
-    const broker = new LlmBroker("gpt-5-mini", gateway);
+    const broker = new LlmBroker("gpt-6-luna", gateway);
     return { broker, gateway };
   } catch (err) {
     onProgress(receiptEvents.llmNotConfigured(err));

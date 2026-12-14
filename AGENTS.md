@@ -321,7 +321,7 @@ No weaker fallback is selected.
 
 ### LLM-Based Receipt Extraction
 
-The `download-receipts` command uses gpt-5-nano via mojentic for structured receipt data extraction. The extraction source depends on the email:
+The `download-receipts` command uses gpt-6-luna via mojentic for structured receipt data extraction. The extraction source depends on the email:
 
 1. **PDF attachment present** → extract the PDF, convert to markdown via `docling` (`~/.local/bin/docling --to md`), send the markdown to the LLM
 2. **No PDF attachment** (inline receipt like Apple, Anthropic emails) → send the email body text to the LLM

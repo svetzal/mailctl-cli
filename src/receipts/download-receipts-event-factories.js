@@ -68,7 +68,7 @@ const TABLE = {
     render: (e) => `   Skipping ${e.vendor || e.sourceEmail} — empty extraction (no amount, no invoice number, no PDF)`,
   },
   llmEnabled: {
-    render: () => "Using LLM (gpt-5-mini) for receipt data extraction",
+    render: () => "Using LLM (gpt-6-luna) for receipt data extraction",
   },
   llmDisabled: {
     render: () => "OPENAI_API_KEY not set — using pattern-based extraction",

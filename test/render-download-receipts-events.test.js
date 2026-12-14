@@ -4,7 +4,7 @@ import { renderDownloadReceiptsEvent } from "../src/receipts/download-receipts-e
 describe("renderDownloadReceiptsEvent", () => {
   it("renders llm-enabled message", () => {
     expect(renderDownloadReceiptsEvent({ type: "llm-enabled" })).toBe(
-      "Using LLM (gpt-5-mini) for receipt data extraction",
+      "Using LLM (gpt-6-luna) for receipt data extraction",
     );
   });
 
