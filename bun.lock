@@ -9,7 +9,7 @@
         "commander": "^15.0.0",
         "imapflow": "^2.0.6",
         "mailparser": "^3.9.28",
-        "mojentic": "^3.0.0",
+        "mojentic": "^4.0.0",
         "nodemailer": "^10.0.10",
       },
       "devDependencies": {
@@ -145,7 +145,7 @@
 
     "mailparser": ["mailparser@3.15.5", "", { "dependencies": { "@zone-eu/mailsplit": "5.4.31", "he": "1.2.0", "html-to-text": "10.0.1", "htmlparser2": "10.1.0", "libmime": "5.6.5", "linkify-it": "6.1.1", "nodemailer": "10.6.7", "punycode.js": "2.3.1", "tlds": "1.261.0" } }, "sha512-tOLMRilW4zoUc/qB2POK2j8uYSwvhLZ9DUMvcxCAFYSb9iQkXrxvYZns0LST4TPjoIb++sl7qfcypn6srNm3DQ=="],
 
-    "mojentic": ["mojentic@3.0.0", "", { "dependencies": { "gpt-tokenizer": "^4.0.0", "zod": "^4.6.5" } }, "sha512-uAhu4AW/ZLfJKiy6qmHgE2O7UCdmy5AX6ulPMsMsIuWcrGcw1WCkQSUWNP9pdk0X6cSDv5qjR0cSc80Tg+gzFg=="],
+    "mojentic": ["mojentic@4.0.0", "", { "dependencies": { "gpt-tokenizer": "^4.0.0", "zod": "^4.6.5" } }, "sha512-e1ZYFIGoRhdP5BPiXhg0jTLmhoIApH5gTT79K8FZLeN6bSPvW+bWo4yPAYFNcNhjdQdG6JkvcYgfrmtGeZoeIQ=="],
 
     "nodemailer": ["nodemailer@10.6.7", "", {}, "sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ=="],
 
