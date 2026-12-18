@@ -3,7 +3,6 @@ import { BundledSkill, ConfigPaths, NodeFilesystem, SkillInstaller, SystemClock,
 // Embed skill content at build time via Bun text imports
 // Source of truth lives in skills/ — the installed copies are managed by cmx-core,
 // which reconciles metadata.version into the frontmatter from the binary version.
-// @ts-expect-error — Bun text import
 import SKILL_MD from "../skills/mailctl/SKILL.md" with { type: "text" };
 
 const TOOL_NAME = "mailctl";
