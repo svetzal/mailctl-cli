@@ -51,6 +51,7 @@
   },
   "overrides": {
     "ip-address": "^10.7.4",
-    "deepmerge-ts": "^8.0.2"
+    "deepmerge-ts": "^8.0.2",
+    "domutils": "^4.1.2"
   }
 }
