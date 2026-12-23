@@ -9,6 +9,7 @@ import MailComposer from "nodemailer/lib/mail-composer";
 
 const SENT_SPECIAL_USE = "\\Sent";
 const SEEN_FLAG = "\\Seen";
+const INVALID_ENVELOPE = "EENVELOPE";
 const REDACTED = "[redacted]";
 
 /**
@@ -41,7 +42,7 @@ const REDACTED = "[redacted]";
  * @property {true} sent
  * @property {string} messageId
  * @property {string[]} accepted
- * @property {string[]} rejected
+ * @property {string[]} rejected - refused by the server, or not a valid address
  * @property {string} account - name of the account the message left through
  * @property {SentCopyOutcome} savedToSent
  */
@@ -54,8 +55,34 @@ const REDACTED = "[redacted]";
  */
 
 /**
+ * @param {string} message
+ * @returns {Error & { code: string }}
+ */
+function envelopeError(message) {
+  return Object.assign(new Error(message), { code: INVALID_ENVELOPE });
+}
+
+/**
+ * nodemailer leaves malformed addresses out of the envelope. Its own check for
+ * them runs inside `sendMail`, which cannot see them here because it receives
+ * the finished envelope, so apply the same rules before sending.
+ *
+ * @param {{ to: string[] }} envelope
+ * @param {{ from: string | false, to: string[] }} refused
+ * @throws {Error} with code EENVELOPE for an invalid sender, or when no recipient is valid
+ */
+function assertDeliverable(envelope, refused) {
+  if (refused.from) throw envelopeError(`Invalid sender ${JSON.stringify(refused.from)}`);
+  if (refused.to.length > 0 && envelope.to.length === 0) {
+    const listed = refused.to.map((recipient) => JSON.stringify(recipient)).join(", ");
+    throw envelopeError(`No valid recipient address: ${listed}`);
+  }
+}
+
+/**
  * @param {OutgoingMessage} message
- * @returns {Promise<{ raw: Buffer, sentCopy: Buffer, envelope: { from: string | false, to: string[] }, messageId: string }>}
+ * @returns {Promise<{ raw: Buffer, sentCopy: Buffer, envelope: { from: string | false, to: string[] }, refusedRecipients: string[], messageId: string }>}
+ * @throws {Error} with code EENVELOPE when the sender, or every recipient, is malformed
  */
 export async function composeMessage(message) {
   const node = new MailComposer({
@@ -70,11 +97,13 @@ export async function composeMessage(message) {
     attachments: message.attachments,
   }).compile();
   const envelope = node.getEnvelope();
+  const refused = node.getRefusedAddresses();
+  assertDeliverable(envelope, refused);
   const messageId = node.messageId();
   const raw = await node.build();
   node.keepBcc = true;
   const sentCopy = await node.build();
-  return { raw, sentCopy, envelope, messageId };
+  return { raw, sentCopy, envelope, refusedRecipients: refused.to, messageId };
 }
 
 /**
@@ -169,7 +198,7 @@ async function saveSentCopy(account, sentCopy, deps) {
  * @returns {Promise<DeliveryResult>}
  */
 export async function deliverMessage(account, message, deps) {
-  const { raw, sentCopy, envelope, messageId } = await composeMessage(message);
+  const { raw, sentCopy, envelope, refusedRecipients, messageId } = await composeMessage(message);
 
   let outcome;
   try {
@@ -188,7 +217,7 @@ export async function deliverMessage(account, message, deps) {
     sent: true,
     messageId,
     accepted: outcome.accepted,
-    rejected: outcome.rejected,
+    rejected: [...outcome.rejected, ...refusedRecipients],
     account: account.name,
     savedToSent,
   };

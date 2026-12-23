@@ -112,7 +112,7 @@ export function makeMailFake({
     sendRaw: mock(async (account, envelope, raw) => {
       if (sendError) throw sendError;
       sends.push({ account, envelope, raw });
-      return { accepted: envelope.to, rejected: [] };
+      return { accepted: envelope.to, rejected: /** @type {string[]} */ ([]) };
     }),
   };
 

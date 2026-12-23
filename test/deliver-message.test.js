@@ -35,6 +35,28 @@ describe("composeMessage", () => {
   });
 });
 
+describe("composeMessage with malformed addresses", () => {
+  it("reports a malformed recipient next to a valid one", async () => {
+    const { refusedRecipients } = await composeMessage({ ...message, cc: ["jane@example.com Jane"] });
+
+    expect(refusedRecipients).toEqual(["jane@example.com Jane"]);
+  });
+
+  it("refuses a message without any valid recipient", async () => {
+    await expect(composeMessage({ ...message, to: ["jane@example.com Jane"], bcc: undefined })).rejects.toMatchObject({
+      code: "EENVELOPE",
+      message: 'No valid recipient address: "jane@example.com Jane"',
+    });
+  });
+
+  it("refuses a malformed sender", async () => {
+    await expect(composeMessage({ ...message, from: "me@work.test Me" })).rejects.toMatchObject({
+      code: "EENVELOPE",
+      message: 'Invalid sender "me@work.test Me"',
+    });
+  });
+});
+
 describe("findSentMailbox", () => {
   it("finds the mailbox flagged \\Sent whatever its name", () => {
     expect(findSentMailbox([{ path: "INBOX" }, { path: "Sent Messages", specialUse: "\\Sent" }])).toBe("Sent Messages");
@@ -48,6 +70,29 @@ describe("redactSecret", () => {
 });
 
 describe("deliverMessage", () => {
+  it("reports malformed recipients as rejected along with those the server rejected", async () => {
+    const fake = makeMailFake();
+    fake.smtpGateway.sendRaw.mockImplementation(async () => ({ accepted: [], rejected: ["friend@example.com"] }));
+    const result = await deliverMessage(
+      makeSendingAccounts().work,
+      { ...message, cc: ["jane@example.com Jane"] },
+      depsFrom(fake),
+    );
+
+    expect(result.rejected).toEqual(["friend@example.com", "jane@example.com Jane"]);
+  });
+
+  it("does not send when no recipient is a valid address", async () => {
+    const fake = makeMailFake();
+    await deliverMessage(
+      makeSendingAccounts().work,
+      { ...message, to: ["jane@example.com Jane"], bcc: undefined },
+      depsFrom(fake),
+    ).catch(() => {});
+
+    expect(fake.smtpGateway.sendRaw).not.toHaveBeenCalled();
+  });
+
   it("appends the Sent copy marked \\Seen", async () => {
     const fake = makeMailFake();
     await deliverMessage(makeSendingAccounts().work, message, depsFrom(fake));

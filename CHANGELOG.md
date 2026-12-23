@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Upgraded Mojentic from 3.0.0 to 4.0.0. Receipt extraction now uses OpenAI's Responses API. If `OPENAI_API_ENDPOINT` points to another server, that server must support the Responses API.
 - Upgraded `cmx-core` from 0.5.0 to 0.6.0. `mailctl init` now leaves the installed skill copies and the cmx lock files as they were when an install fails partway. The installer APIs that `init` uses keep the same signatures, so no source changes were needed.
+- Upgraded `nodemailer` from 10.6.11 to 11.1.0, which no longer repairs malformed addresses such as `jane@example.com Jane`. `send` and `reply` now list a malformed recipient under `rejected` and send to the valid ones. If the sender is malformed, or no recipient is valid, nothing is sent and the command fails with code `EENVELOPE`. Previews do not check addresses.
 
 ### Fixed
 
