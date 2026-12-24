@@ -5,7 +5,7 @@
     "": {
       "name": "@newt/mailctl",
       "dependencies": {
-        "cmx-core": "^0.8.0",
+        "cmx-core": "^0.9.0",
         "commander": "^15.0.0",
         "imapflow": "^2.0.6",
         "mailparser": "^3.9.28",
@@ -104,7 +104,7 @@
 
     "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
-    "cmx-core": ["cmx-core@0.8.0", "", { "dependencies": { "semver": "^7.7.3" } }, "sha512-wGf6mtlgMPgE/OfftcqEBrw8WQbo7hZtl4SoT4BFoT2P+gpIlcDMzJ55aXg/y9Zr4N6KI2jvWryyM5TeuZPM1g=="],
+    "cmx-core": ["cmx-core@0.9.0", "", { "dependencies": { "semver": "^7.7.3" } }, "sha512-XA/EwuaXZWo74Wk8vKyxFuEc9PqAIXwNrvUZapQv79lPPK/TiqWobsDyv4mfAGs9BM34khVcKjeASepiOhw5qg=="],
 
     "commander": ["commander@15.1.0", "", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
 
