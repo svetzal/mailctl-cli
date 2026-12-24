@@ -374,13 +374,13 @@ Each platform's install directory comes from cmx-core's platform table (e.g. cla
 
 ### Version handling & guard (owned by cmx-core)
 
-mailctl no longer stamps its own version marker. cmx-core reconciles `metadata.version` in the installed `SKILL.md` from the binary version and records per-platform state (version + checksum) in `cmx-lock*.json`:
+mailctl no longer stamps its own version marker. cmx-core reconciles `metadata.version` in the installed `SKILL.md` from the binary version and records state (version + checksum) in each platform's `cmx-lock*.json`. Platforms that read the same skills directory (e.g. `.agents/skills`) share one copy: when a platform has no lock entry, or an older one, an entry from another platform sharing the directory that is at the binary's version or newer decides for that copy. The outcomes are:
 
-- **Untracked or missing on disk** → install
+- **Missing on disk, or untracked without a newer declared version** → install
 - **Same version, on disk matches** → up to date (skip)
 - **Older tracked version** → update
 - **On disk drifted (local edits)** → skip with a `--force` hint
-- **Newer version installed** → refuse that platform with a `--force` hint (other platforms still install)
+- **Newer version installed** (recorded in a lock entry, or declared by the installed `SKILL.md` even when untracked) → refuse that platform with a `--force` hint (other platforms still install)
 
 `init` also registers a `bundled:mailctl` managed source in `sources.json`, so `cmx` can maintain the skill alongside other artifacts.
 
