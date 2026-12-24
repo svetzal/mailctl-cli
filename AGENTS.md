@@ -374,7 +374,12 @@ Each platform's install directory comes from cmx-core's platform table (e.g. cla
 
 ### Version handling & guard (owned by cmx-core)
 
-mailctl no longer stamps its own version marker. cmx-core reconciles `metadata.version` in the installed `SKILL.md` from the binary version and records state (version + checksum) in each platform's `cmx-lock*.json`. Platforms that read the same skills directory (e.g. `.agents/skills`) share one copy: when a platform has no lock entry, or an older one, an entry from another platform sharing the directory that is at the binary's version or newer decides for that copy. The outcomes are:
+mailctl no longer stamps its own version marker. cmx-core reconciles `metadata.version` in the installed `SKILL.md` from the binary version and records state (version + checksum) in each platform's `cmx-lock*.json`. Platforms that read the same skills directory (e.g. `.agents/skills`) share one copy. When a platform has no lock entry, or an older one, an entry from another platform sharing the directory decides only in two cases:
+
+- **It is newer than the binary** → refuse with a `--force` hint
+- **It is at the binary's version and the copy has local edits** → skip with a `--force` hint
+
+Otherwise the platform's own entry decides: a platform with no entry gets an install, one with an older entry gets an update, and its own lock entry is written. The outcomes are:
 
 - **Missing on disk, or untracked without a newer declared version** → install
 - **Same version, on disk matches** → up to date (skip)
